@@ -551,6 +551,11 @@ function openAuthDialog() {
   padding: 10px 6px;
 }
 
+.app-aside.is-collapsed .aside-collapse-bar :deep(.el-button),
+.collapsed-footer :deep(.el-button) {
+  margin-left: 0;
+}
+
 .collapse-toggle-btn {
   width: 100%;
   justify-content: flex-start;
