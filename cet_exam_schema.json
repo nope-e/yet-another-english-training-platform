@@ -1,0 +1,532 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yaet.com/schemas/cet-exam-semantic.schema.json",
+  "title": "CET-4 / CET-6 Original Exam Paper Schema",
+  "description": "仅保留原卷内容的语义化大学英语四六级（CET-4 / CET-6）真题数据结构 Schema（含本地听力音频相对路径与段落/题目级时间轴，不含中文翻译）。",
+  "type": "object",
+  "required": [
+    "paper_id",
+    "exam_type",
+    "year",
+    "month",
+    "set_number",
+    "title",
+    "sections"
+  ],
+  "properties": {
+    "paper_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "试卷唯一标识"
+    },
+    "exam_type": {
+      "type": "string",
+      "enum": [
+        "cet4",
+        "cet6"
+      ],
+      "description": "考试类型：cet4 或 cet6"
+    },
+    "year": {
+      "type": "integer",
+      "minimum": 2015,
+      "description": "考试年份"
+    },
+    "month": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 12,
+      "description": "考试月份"
+    },
+    "set_number": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "试卷套数（如 1、2、3）"
+    },
+    "title": {
+      "type": "string",
+      "description": "试卷标题，例如：2026年6月大学英语四级真题（第1套）"
+    },
+    "sections": {
+      "type": "object",
+      "required": [
+        "writing",
+        "listening",
+        "reading",
+        "translation"
+      ],
+      "properties": {
+        "writing": {
+          "$ref": "#/$defs/WritingSection"
+        },
+        "listening": {
+          "$ref": "#/$defs/ListeningSection"
+        },
+        "reading": {
+          "$ref": "#/$defs/ReadingSection"
+        },
+        "translation": {
+          "$ref": "#/$defs/TranslationSection"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "MultipleChoiceQuestion": {
+      "type": "object",
+      "required": [
+        "number",
+        "question",
+        "options",
+        "answer"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "题号"
+        },
+        "question": {
+          "type": "string",
+          "description": "题干英文"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "text"
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "enum": [
+                  "A",
+                  "B",
+                  "C",
+                  "D"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "A",
+            "B",
+            "C",
+            "D",
+            null
+          ],
+          "description": "正确答案选项字母"
+        }
+      }
+    },
+    "WritingSection": {
+      "type": "object",
+      "required": [
+        "directions"
+      ],
+      "properties": {
+        "directions": {
+          "type": "string",
+          "description": "写作题目与要求"
+        }
+      }
+    },
+    "ListeningItem": {
+      "type": "object",
+      "required": [
+        "directions",
+        "intro",
+        "audio",
+        "transcript",
+        "questions"
+      ],
+      "properties": {
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "听力子类型（如短篇新闻、长对话、听力篇章、讲座）"
+        },
+        "directions": {
+          "type": "string",
+          "description": "听力答题指导"
+        },
+        "intro": {
+          "type": "string",
+          "description": "题组提示语（如 Questions 1 and 2 are based on...）"
+        },
+        "audio": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "本地听力音频文件及分段时间轴（秒）",
+          "required": [
+            "file_path",
+            "passage_range",
+            "paragraph_ranges",
+            "question_ranges"
+          ],
+          "properties": {
+            "file_path": {
+              "type": "string",
+              "description": "本地听力音频文件相对路径，例如：audio/cet4/2026-06-set1.m4a"
+            },
+            "passage_range": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/TimeRange"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "整篇原文朗读起止时间"
+            },
+            "questions_range": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/TimeRange"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "全部问题朗读起止时间"
+            },
+            "paragraph_ranges": {
+              "type": "array",
+              "description": "与 transcript 逐段一一对应的起止时间",
+              "items": {
+                "$ref": "#/$defs/TimeRange"
+              }
+            },
+            "question_ranges": {
+              "type": "array",
+              "description": "与 questions 逐题一一对应的读题起止时间",
+              "items": {
+                "type": "object",
+                "required": [
+                  "number",
+                  "start",
+                  "end"
+                ],
+                "properties": {
+                  "number": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "start": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "end": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "transcript": {
+          "type": "array",
+          "description": "听力英文原文逐段列表",
+          "items": {
+            "type": "string"
+          }
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MultipleChoiceQuestion"
+          }
+        }
+      }
+    },
+    "ListeningSection": {
+      "type": "object",
+      "required": [
+        "section_a",
+        "section_b",
+        "section_c"
+      ],
+      "properties": {
+        "section_a": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListeningItem"
+          }
+        },
+        "section_b": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListeningItem"
+          }
+        },
+        "section_c": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListeningItem"
+          }
+        }
+      }
+    },
+    "BankedCloze": {
+      "type": "object",
+      "description": "选词填空（Part III Section A）",
+      "required": [
+        "directions",
+        "paragraphs",
+        "word_bank",
+        "answers"
+      ],
+      "properties": {
+        "directions": {
+          "type": "string"
+        },
+        "paragraphs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "masked_text",
+              "full_text"
+            ],
+            "properties": {
+              "masked_text": {
+                "type": "string",
+                "description": "带题号挖空标记（如 {{26}}）的原卷段落"
+              },
+              "full_text": {
+                "type": "string",
+                "description": "填入答案后的完整英文段落"
+              }
+            }
+          }
+        },
+        "word_bank": {
+          "type": "array",
+          "minItems": 15,
+          "maxItems": 15,
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "word"
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "pattern": "^[A-O]$"
+              },
+              "word": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "answers": {
+          "type": "object",
+          "description": "按题号映射的正确答案",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "label",
+              "word"
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "pattern": "^[A-O]$"
+              },
+              "word": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "LongReading": {
+      "type": "object",
+      "description": "长篇阅读 / 信息匹配（Part III Section B）",
+      "required": [
+        "directions",
+        "paragraphs",
+        "statements"
+      ],
+      "properties": {
+        "directions": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "文章标题"
+        },
+        "paragraphs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "text"
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "description": "段落标识（A, B, C...）"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "statements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "number",
+              "statement",
+              "answer"
+            ],
+            "properties": {
+              "number": {
+                "type": "integer",
+                "description": "题号"
+              },
+              "statement": {
+                "type": "string",
+                "description": "匹配陈述句原文"
+              },
+              "answer": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "匹配的段落字母（如 G）"
+              }
+            }
+          }
+        }
+      }
+    },
+    "CarefulReadingPassage": {
+      "type": "object",
+      "description": "仔细阅读单篇文章（Part III Section C）",
+      "required": [
+        "directions",
+        "paragraphs",
+        "questions"
+      ],
+      "properties": {
+        "passage_label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "如 Passage One / Passage Two"
+        },
+        "directions": {
+          "type": "string"
+        },
+        "intro": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "如 Questions 46 to 50 are based on the following passage."
+        },
+        "paragraphs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MultipleChoiceQuestion"
+          }
+        }
+      }
+    },
+    "ReadingSection": {
+      "type": "object",
+      "required": [
+        "banked_cloze",
+        "long_reading",
+        "careful_reading"
+      ],
+      "properties": {
+        "banked_cloze": {
+          "$ref": "#/$defs/BankedCloze"
+        },
+        "long_reading": {
+          "$ref": "#/$defs/LongReading"
+        },
+        "careful_reading": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CarefulReadingPassage"
+          }
+        }
+      }
+    },
+    "TranslationSection": {
+      "type": "object",
+      "required": [
+        "directions",
+        "passage"
+      ],
+      "properties": {
+        "directions": {
+          "type": "string",
+          "description": "翻译要求说明"
+        },
+        "passage": {
+          "type": "string",
+          "description": "待翻译的中文原题段落"
+        }
+      }
+    },
+    "TimeRange": {
+      "type": "object",
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "type": "number",
+          "minimum": 0,
+          "description": "起始时间（秒）"
+        },
+        "end": {
+          "type": "number",
+          "minimum": 0,
+          "description": "结束时间（秒）"
+        }
+      }
+    }
+  }
+}

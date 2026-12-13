@@ -1,0 +1,25 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env.local
+
+# Rust
+/backend/target/
+**/target/
+
+# Node / Frontend
+node_modules/
+dist/
+*.local
+
+# Temporary files
+.tmp/
+*.log
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
