@@ -2,11 +2,10 @@
 .env
 .env.local
 .env.*.local
-backend/.env
 frontend/.env.local
 
 # Rust
-/backend/target/
+/target/
 **/target/
 
 # Node / Frontend
