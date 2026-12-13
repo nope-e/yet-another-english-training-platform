@@ -42,6 +42,10 @@ const lrLabels = computed<string[]>(() => {
   if (props.activeItem?.group_type !== 'long_reading') return []
   return (props.activeItem.content?.paragraphs || []).map((p: { label: string }) => p.label)
 })
+
+function toggleFloatingWordBank(itemId: number) {
+  window.dispatchEvent(new CustomEvent('cet-toggle-word-bank', { detail: { itemId } }))
+}
 </script>
 
 <template>
@@ -69,12 +73,12 @@ const lrLabels = computed<string[]>(() => {
           播放听力
         </el-button>
 
-        <!-- Banked Cloze: Jump to Word Bank -->
+        <!-- Banked Cloze: Toggle Floating Word Bank -->
         <el-button
           v-if="activeItem.group_type === 'banked_cloze'"
           size="small"
           plain
-          @click="emit('jump-element', `cet-wb-${activeItem.item_id}`)"
+          @click="toggleFloatingWordBank(activeItem.item_id)"
         >
           词库 A–O
         </el-button>

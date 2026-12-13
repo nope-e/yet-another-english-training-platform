@@ -1,16 +1,23 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { PracticeQuestion, PracticeSessionItem } from '@/types'
+import CetFloatingWordBank, { type WordBankEntry } from './CetFloatingWordBank.vue'
 
-const props = defineProps<{
-  item: PracticeSessionItem
-  mode: 'browse' | 'practice' | 'review'
-  answers?: Record<number, string>
-  showAnswers?: boolean
-  showAnswersInPrint?: boolean
-  focusedQuestionId?: number | null
-  autoNext?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    item: PracticeSessionItem
+    mode: 'browse' | 'practice' | 'review'
+    answers?: Record<number, string>
+    showAnswers?: boolean
+    showAnswersInPrint?: boolean
+    focusedQuestionId?: number | null
+    autoNext?: boolean
+    isActiveGroup?: boolean
+  }>(),
+  {
+    isActiveGroup: true,
+  },
+)
 
 const emit = defineEmits<{
   (e: 'answer', questionId: number, val: string): void
@@ -18,10 +25,37 @@ const emit = defineEmits<{
   (e: 'focus-question', questionId: number): void
 }>()
 
-interface WordBankEntry {
-  label: string
-  word: string
+const rootRef = ref<HTMLElement | null>(null)
+const isSectionVisible = ref(false)
+const wbCollapsed = ref(false)
+let sectionObserver: IntersectionObserver | null = null
+
+const floatingVisible = computed(() => isSectionVisible.value && props.isActiveGroup !== false)
+
+function handleToggleWordBankEvent(e: Event) {
+  const detail = (e as CustomEvent<{ itemId?: number }>).detail
+  if (detail?.itemId != null && detail.itemId !== props.item.item_id) return
+  wbCollapsed.value = !wbCollapsed.value
 }
+
+onMounted(() => {
+  if (rootRef.value) {
+    sectionObserver = new IntersectionObserver(
+      (entries) => {
+        isSectionVisible.value = entries.some((entry) => entry.isIntersecting)
+      },
+      { threshold: 0 },
+    )
+    sectionObserver.observe(rootRef.value)
+  }
+  window.addEventListener('cet-toggle-word-bank', handleToggleWordBankEvent)
+})
+
+onBeforeUnmount(() => {
+  sectionObserver?.disconnect()
+  sectionObserver = null
+  window.removeEventListener('cet-toggle-word-bank', handleToggleWordBankEvent)
+})
 
 const activeQuestionId = computed<number | null>(() => {
   if (props.mode !== 'practice') return null
@@ -32,6 +66,22 @@ const activeQuestionId = computed<number | null>(() => {
     return props.focusedQuestionId
   }
   return null
+})
+
+const activeQuestionNo = computed<number | null>(() => {
+  if (activeQuestionId.value == null) return null
+  const q = props.item.questions.find((item) => item.id === activeQuestionId.value)
+  return q ? (q.display_no ?? q.order_in_group) : null
+})
+
+const activeAnswerLabel = computed<string | null>(() => {
+  if (activeQuestionId.value == null) return null
+  return props.answers?.[activeQuestionId.value] || null
+})
+
+const answeredCount = computed(() => {
+  if (!props.answers) return 0
+  return props.item.questions.filter((q) => Boolean(props.answers?.[q.id])).length
 })
 
 const wordBank = computed<WordBankEntry[]>(() => props.item.content?.word_bank || [])
@@ -138,13 +188,23 @@ function selectWord(label: string) {
     emit('answer', targetId, '')
     return
   }
+
+  let clearedId: number | null = null
+  for (const q of props.item.questions) {
+    if (q.id !== targetId && props.answers?.[q.id] === label) {
+      clearedId = q.id
+      emit('answer', q.id, '')
+    }
+  }
   emit('answer', targetId, label)
 
   if (props.autoNext !== false) {
     // Auto-advance to next unanswered blank (or next blank)
     const curIdx = props.item.questions.findIndex((q) => q.id === targetId)
     const next =
-      props.item.questions.slice(curIdx + 1).find((q) => !props.answers?.[q.id]) ||
+      props.item.questions
+        .slice(curIdx + 1)
+        .find((q) => q.id === clearedId || !props.answers?.[q.id]) ||
       props.item.questions[curIdx + 1]
     if (next) {
       emit('focus-question', next.id)
@@ -154,7 +214,7 @@ function selectWord(label: string) {
 </script>
 
 <template>
-  <div class="cet-banked-cloze">
+  <div ref="rootRef" class="cet-banked-cloze">
     <!-- Continuous CET Passage with authentic underlined numbered blanks -->
     <div class="cet-passage-body">
       <p v-for="(segs, pIdx) in parsedParagraphs" :key="pIdx" class="cet-para">
@@ -239,7 +299,7 @@ function selectWord(label: string) {
       </el-space>
     </div>
 
-    <!-- Authentic CET Bordered 2-Column Vertical-First A–O Word Bank Box -->
+    <!-- Authentic CET Bordered 2-Column Vertical-First A–O Word Bank Box (Print / PDF only) -->
     <div :id="`cet-wb-${item.item_id}`" class="cet-word-bank-box">
       <div class="cet-word-bank-grid">
         <div
@@ -276,6 +336,22 @@ function selectWord(label: string) {
         </div>
       </div>
     </div>
+
+    <!-- Compact Floating Word Bank Card (Web only, hidden in Print / PDF) -->
+    <CetFloatingWordBank
+      v-model:collapsed="wbCollapsed"
+      :visible="floatingVisible"
+      :mode="mode"
+      :word-bank="wordBank"
+      :active-question-no="activeQuestionNo"
+      :active-answer-label="activeAnswerLabel"
+      :answered-count="answeredCount"
+      :total-count="item.questions.length"
+      :used-label-map="usedLabelMap"
+      :correct-label-map="correctLabelMap"
+      :show-answers="showAnswers"
+      @select="selectWord"
+    />
   </div>
 </template>
 
@@ -373,6 +449,7 @@ function selectWord(label: string) {
 }
 
 .cet-word-bank-box {
+  display: none;
   margin-top: 16px;
   border: 1px solid var(--cet-paper-rule);
   padding: 12px 18px;
@@ -444,6 +521,7 @@ function selectWord(label: string) {
   }
 
   .cet-word-bank-box {
+    display: block !important;
     border-color: #111 !important;
   }
 }

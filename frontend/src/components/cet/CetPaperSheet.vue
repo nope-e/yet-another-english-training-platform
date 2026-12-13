@@ -84,9 +84,14 @@ const effectiveShowListeningStems = computed(() => {
 })
 
 const sheetRef = ref<HTMLElement | null>(null)
+const currentActiveGroupId = ref<number | null>(null)
 let listeningObserver: IntersectionObserver | null = null
 let scrollRafId: number | null = null
 let lastEmittedGroupId: number | null = null
+
+const bankedClozeCount = computed(
+  () => props.items.filter((i) => i.group_type === 'banked_cloze').length,
+)
 
 function getPartAudioItem(part: CetPartNode): PracticeSessionItem | null {
   return part.items.find((i) => i.group_type === 'listening' && Boolean(i.audio_url)) ?? null
@@ -167,6 +172,7 @@ function updateActiveGroup() {
   const id = resolveActiveGroupId()
   if (id != null && id !== lastEmittedGroupId) {
     lastEmittedGroupId = id
+    currentActiveGroupId.value = id
     emit('active-group-change', id)
   }
 }
@@ -390,6 +396,7 @@ onBeforeUnmount(() => {
             :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
             :focused-question-id="focusedQuestionId"
             :auto-next="autoNext"
+            :is-active-group="bankedClozeCount <= 1 || currentActiveGroupId === item.item_id"
             @answer="(qid, val) => emit('answer', qid, val)"
             @attempt-answer="emit('attempt-answer')"
             @focus-question="(qid) => emit('focus-question', qid)"

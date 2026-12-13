@@ -67,6 +67,21 @@ export const usePracticeStore = defineStore('practice', () => {
   }
 
   function setAnswer(questionId: number, value: string) {
+    if (value && session.value) {
+      const parentItem = session.value.items.find(
+        (item) =>
+          item.group_type === 'banked_cloze' &&
+          item.questions.some((q) => q.id === questionId),
+      )
+      if (parentItem) {
+        for (const q of parentItem.questions) {
+          if (q.id !== questionId && answers.value[q.id] === value) {
+            answers.value[q.id] = ''
+            dirtyIds.value.add(q.id)
+          }
+        }
+      }
+    }
     answers.value[questionId] = value
     dirtyIds.value.add(questionId)
     scheduleAutoSave()
