@@ -177,7 +177,7 @@ function selectWord(label: string) {
             <span class="blank-no">{{ seg.question.display_no ?? seg.question.order_in_group }}</span>
             <template v-if="mode === 'practice' && answers?.[seg.question.id]">
               <span class="blank-val">
-                {{ answers[seg.question.id] }} {{ wordByLabel[answers[seg.question.id]!] || '' }}
+                {{ answers[seg.question.id] }}. {{ wordByLabel[answers[seg.question.id]!] || '' }}
               </span>
             </template>
             <template v-else-if="mode === 'browse' && showAnswers && seg.question.correct_answer">
@@ -303,6 +303,8 @@ function selectWord(label: string) {
   gap: 4px;
   min-width: 66px;
   justify-content: center;
+  text-indent: 0;
+  text-align: center;
   border-bottom: 1.5px solid var(--cet-paper-rule);
   padding: 0 6px;
   margin: 0 4px;
@@ -319,6 +321,13 @@ function selectWord(label: string) {
   color: var(--cet-paper-ink);
 }
 
+.cet-inline-blank.is-filled {
+  background-color: var(--el-color-primary-light-9);
+  border-bottom-color: var(--el-color-primary);
+  color: var(--el-color-primary-dark-2);
+  border-radius: 4px;
+}
+
 .cet-inline-blank.is-active {
   background-color: var(--el-color-primary);
   color: #fff;
@@ -329,13 +338,6 @@ function selectWord(label: string) {
 
 .cet-inline-blank.is-active .blank-no {
   color: #fff;
-}
-
-.cet-inline-blank.is-filled {
-  background-color: var(--el-color-primary-light-9);
-  border-bottom-color: var(--el-color-primary);
-  color: var(--el-color-primary-dark-2);
-  border-radius: 4px;
 }
 
 .cet-inline-blank.is-correct {
