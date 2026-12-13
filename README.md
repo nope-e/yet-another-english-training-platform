@@ -63,3 +63,57 @@ cd frontend
 pnpm install
 pnpm dev
 ```
+
+## Docker 部署
+
+采用多阶段构建：Node 24 + pnpm 按锁文件构建前端，`cargo-chef` 缓存 Rust workspace 依赖，最终使用 Debian Bookworm 精简镜像以非 root 用户运行。前端静态资源、SPA 路由以及 `/api/v1`、`/health` 均由 Actix Web 在 `8080` 端口统一提供。
+
+请先准备好 PostgreSQL 数据库并运行 `scripts/import_data.py` 导入真题数据（`AUTO_MIGRATE=true` 时容器启动会自动执行 SeaORM 迁移）。数据库与音频文件不打入应用镜像；本地音频可通过卷挂载到 `/app/data`，或通过 `AUDIO_PUBLIC_BASE_URL` 指向对象存储 / CDN。
+
+### 构建与运行
+
+```powershell
+docker build -t yet-another-english-training-platform:latest .
+```
+
+运行示例（PostgreSQL 位于宿主机，音频目录只读挂载）：
+
+```powershell
+docker run -d --name yaet --restart unless-stopped `
+  -p 8080:8080 `
+  --env-file .env `
+  -e HOST=0.0.0.0 `
+  -e DATABASE_URL=postgres://postgres:password@host.docker.internal:5432/cet_platform `
+  -v "${PWD}/data:/app/data:ro" `
+  yet-another-english-training-platform:latest
+```
+
+Linux Docker Engine 连接宿主机数据库时，可加上 `--add-host=host.docker.internal:host-gateway`。
+
+| 环境变量 | 容器默认值 | 说明 |
+| --- | --- | --- |
+| `DATABASE_URL` | 无，必须提供 | PostgreSQL 连接地址 |
+| `JWT_SECRET` | 有开发默认值，生产必须覆盖 | 随机 JWT 签名密钥 |
+| `HOST` | `0.0.0.0` | 服务监听地址 |
+| `PORT` | `8080` | 服务监听端口 |
+| `FRONTEND_DIST` | `/app/frontend/dist` | 已构建前端目录 |
+| `DATA_DIR` | `/app/data` | 本地音频与数据目录（未配置 `AUDIO_PUBLIC_BASE_URL` 时使用） |
+| `AUDIO_PUBLIC_BASE_URL` | 无（可选） | 音频 CDN / 对象存储基地址 |
+| `AUTO_MIGRATE` | `true` | 启动时自动执行 SeaORM 迁移 |
+| `SEED_DEMO_USER` | `true` | 启动时自动初始化演示账号 |
+| `RUST_LOG` | `info,sqlx=warn,sea_orm=warn` | 日志过滤级别 |
+
+### Docker Compose
+
+根目录提供了 `docker-compose.yaml`，会读取 `.env` 并自动覆盖 `HOST`、`PORT`、`FRONTEND_DIST`、`DATA_DIR`，同时以只读方式挂载 `./data:/app/data:ro`。数据库位于宿主机时，请将 `.env` 中的 `127.0.0.1` 改为 `host.docker.internal`：
+
+```powershell
+docker compose up -d --build
+docker compose logs -f
+```
+
+启动后访问 `http://localhost:8080`；执行 `docker compose down` 停止并移除容器。
+
+### GitHub Actions 镜像发布
+
+`.github/workflows/docker-publish.yml` 会在推送到 `main` / `master`、推送 `v*.*.*` 标签或手动触发时自动构建并推送镜像到 GHCR（`ghcr.io/<owner>/<repo>-dev`），PR 仅执行构建验证。工作流使用仓库自带的 `GITHUB_TOKEN`（`contents: read` + `packages: write`），无需额外配置 Secret。

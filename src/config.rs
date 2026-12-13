@@ -9,6 +9,7 @@ pub struct AppConfig {
     pub jwt_secret: String,
     pub jwt_expire_hours: i64,
     pub data_dir: PathBuf,
+    pub frontend_dist: PathBuf,
     pub audio_public_base_url: Option<String>,
     pub cors_origins: Vec<String>,
     pub auto_migrate: bool,
@@ -35,6 +36,9 @@ impl AppConfig {
 
         let data_dir = PathBuf::from(
             std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".to_string()),
+        );
+        let frontend_dist = PathBuf::from(
+            std::env::var("FRONTEND_DIST").unwrap_or_else(|_| "frontend/dist".to_string()),
         );
         let audio_public_base_url = std::env::var("AUDIO_PUBLIC_BASE_URL")
             .ok()
@@ -63,6 +67,7 @@ impl AppConfig {
             jwt_secret,
             jwt_expire_hours,
             data_dir,
+            frontend_dist,
             audio_public_base_url,
             cors_origins,
             auto_migrate,

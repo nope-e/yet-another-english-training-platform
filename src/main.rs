@@ -1,5 +1,11 @@
 use actix_cors::Cors;
-use actix_web::{http::header, middleware::Logger, web, App, HttpServer};
+use actix_files::{Files, NamedFile};
+use actix_web::{
+    dev::{fn_service, ServiceRequest, ServiceResponse},
+    http::{header, Method},
+    middleware::Logger,
+    web, App, HttpResponse, HttpServer,
+};
 use anyhow::{Context, Result};
 use migration::{Migrator, MigratorTrait};
 use yet_another_english_training_platform::config::AppConfig;
@@ -34,6 +40,7 @@ async fn main() -> Result<()> {
 
     let bind_addr = format!("{}:{}", config.host, config.port);
     let cors_origins = config.cors_origins.clone();
+    let frontend_dist = config.frontend_dist.clone();
     let app_state = web::Data::new(AppState::new(db, config));
 
     tracing::info!("CET Practice Platform backend listening on http://{}", bind_addr);
@@ -58,12 +65,39 @@ async fn main() -> Result<()> {
             }
         }
 
-        App::new()
+        let app = App::new()
             .wrap(Logger::default())
             .wrap(cors)
             .app_data(app_state.clone())
             .app_data(web::JsonConfig::default().limit(2 * 1024 * 1024))
-            .configure(configure_routes)
+            .configure(configure_routes);
+
+        if frontend_dist.is_dir() {
+            let index_path = frontend_dist.join("index.html");
+            app.service(
+                Files::new("/", &frontend_dist)
+                    .index_file("index.html")
+                    .default_handler(fn_service(move |req: ServiceRequest| {
+                        let index_path = index_path.clone();
+                        async move {
+                            let (http_req, _payload) = req.into_parts();
+                            let resp = if http_req.method() == Method::GET
+                                && !http_req.path().starts_with("/api/")
+                            {
+                                match NamedFile::open_async(&index_path).await {
+                                    Ok(file) => file.into_response(&http_req),
+                                    Err(_) => HttpResponse::NotFound().finish(),
+                                }
+                            } else {
+                                HttpResponse::NotFound().finish()
+                            };
+                            Ok(ServiceResponse::new(http_req, resp))
+                        }
+                    })),
+            )
+        } else {
+            app
+        }
     })
     .bind(&bind_addr)
     .with_context(|| format!("Failed to bind HTTP server to {}", bind_addr))?
