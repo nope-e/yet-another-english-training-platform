@@ -242,7 +242,7 @@ function selectWord(label: string) {
             </template>
             <template v-else-if="mode === 'browse' && showAnswers && seg.question.correct_answer">
               <span class="blank-val" :class="{ 'no-print': showAnswersInPrint === false }">
-                {{ seg.question.correct_answer }} {{ wordByLabel[seg.question.correct_answer] || '' }}
+                {{ seg.question.correct_answer }}. {{ wordByLabel[seg.question.correct_answer] || '' }}
               </span>
             </template>
             <template v-else-if="mode === 'review'">
@@ -254,7 +254,7 @@ function selectWord(label: string) {
                 class="blank-key"
                 :class="{ 'no-print': showAnswersInPrint === false }"
               >
-                (正解 {{ seg.question.correct_answer }} {{ wordByLabel[seg.question.correct_answer] || '' }})
+                (正解 {{ seg.question.correct_answer }}. {{ wordByLabel[seg.question.correct_answer] || '' }})
               </span>
             </template>
           </span>
