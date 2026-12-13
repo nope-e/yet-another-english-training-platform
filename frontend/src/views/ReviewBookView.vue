@@ -148,7 +148,7 @@ onMounted(fetchList)
             { label: '我的收藏', value: 'bookmarked' },
           ]"
         />
-        <el-space :size="10">
+        <el-space wrap :size="10">
           <el-select v-model="examType" clearable placeholder="全部级别" style="width: 120px">
             <el-option label="CET-4" value="cet4" />
             <el-option label="CET-6" value="cet6" />
@@ -325,5 +325,12 @@ onMounted(fetchList)
   display: flex;
   align-items: flex-start;
   gap: 10px;
+}
+
+@media (max-width: 639px) {
+  .note-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 </style>

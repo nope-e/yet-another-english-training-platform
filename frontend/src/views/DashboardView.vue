@@ -108,22 +108,22 @@ onMounted(fetchDashboard)
     </div>
 
     <!-- Quick Actions -->
-    <el-row :gutter="16">
-      <el-col :xs="24" :md="8">
+    <el-row :gutter="16" class="responsive-grid">
+      <el-col :xs="24" :md="8" class="grid-col">
         <el-card shadow="hover" class="quick-card" @click="router.push('/papers')">
           <el-tag size="small" type="primary" effect="plain">Full Paper</el-tag>
           <div class="quick-title">整卷真题模拟</div>
           <el-text size="small" type="info">历年四六级原卷，支持仿 CET 浏览、导出 PDF 与限时模考</el-text>
         </el-card>
       </el-col>
-      <el-col :xs="24" :md="8">
+      <el-col :xs="24" :md="8" class="grid-col">
         <el-card shadow="hover" class="quick-card" @click="router.push('/drill')">
           <el-tag size="small" type="success" effect="plain">Group Drill</el-tag>
           <div class="quick-title">分题专项突破</div>
           <el-text size="small" type="info">按题型、听力子分类、年份与错题精准刷题</el-text>
         </el-card>
       </el-col>
-      <el-col :xs="24" :md="8">
+      <el-col :xs="24" :md="8" class="grid-col">
         <el-card shadow="hover" class="quick-card" @click="router.push('/builder')">
           <el-tag size="small" type="warning" effect="plain">Custom Builder</el-tag>
           <div class="quick-title">自主组卷工坊</div>
@@ -133,26 +133,26 @@ onMounted(fetchDashboard)
     </el-row>
 
     <!-- KPI Cards using Element Plus Statistic -->
-    <el-row v-if="overview" :gutter="16">
-      <el-col :xs="12" :lg="6">
+    <el-row v-if="overview" :gutter="16" class="responsive-grid">
+      <el-col :xs="12" :lg="6" class="grid-col">
         <el-card shadow="never">
           <el-statistic title="平均 710 估分" :value="overview.average_scaled_score ?? 0" :precision="1" />
           <el-text size="small" type="info">最高分：{{ overview.best_scaled_score ?? '--' }}</el-text>
         </el-card>
       </el-col>
-      <el-col :xs="12" :lg="6">
+      <el-col :xs="12" :lg="6" class="grid-col">
         <el-card shadow="never">
           <el-statistic title="客观题总正确率" :value="overview.overall_accuracy" :precision="1" suffix="%" />
           <el-text size="small" type="info">累计作答 {{ overview.total_questions_answered }} 题</el-text>
         </el-card>
       </el-col>
-      <el-col :xs="12" :lg="6">
+      <el-col :xs="12" :lg="6" class="grid-col">
         <el-card shadow="never">
           <el-statistic title="完成练习次数" :value="overview.submitted_sessions" suffix="次" />
           <el-text size="small" type="info">总投入 {{ formatMinutes(overview.total_elapsed_sec) }}</el-text>
         </el-card>
       </el-col>
-      <el-col :xs="12" :lg="6">
+      <el-col :xs="12" :lg="6" class="grid-col">
         <el-card shadow="hover" class="quick-card" @click="router.push('/review')">
           <el-statistic title="待攻克错题" :value="overview.wrong_book_count" suffix="题" />
           <el-text size="small" type="info">已收藏 {{ overview.bookmarked_count }} 题</el-text>
@@ -260,6 +260,7 @@ onMounted(fetchDashboard)
 
 .quick-card {
   cursor: pointer;
+  height: 100%;
 }
 
 .quick-title {
@@ -267,5 +268,15 @@ onMounted(fetchDashboard)
   font-weight: 700;
   margin: 8px 0 4px;
   color: var(--el-text-color-primary);
+}
+
+.responsive-grid {
+  row-gap: 12px;
+}
+
+@media (max-width: 767px) {
+  .page-title {
+    font-size: 19px;
+  }
 }
 </style>

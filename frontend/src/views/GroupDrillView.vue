@@ -201,7 +201,7 @@ onMounted(() => {
               placeholder="输入关键词检索标题或导语..."
               :prefix-icon="Search"
               clearable
-              style="width: 320px"
+              style="width: min(320px, 100%)"
               @keyup.enter="
                 () => {
                   page = 1
@@ -288,7 +288,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <el-space :size="8" style="flex-shrink: 0">
+            <el-space wrap :size="8" style="flex-shrink: 0">
               <el-button size="small" plain :icon="View" @click="openGroupPreview(g)">
                 预览题面
               </el-button>
@@ -393,7 +393,7 @@ onMounted(() => {
   align-items: flex-start;
   gap: 12px;
   flex: 1;
-  min-width: 240px;
+  min-width: min(240px, 100%);
 }
 
 .group-body {

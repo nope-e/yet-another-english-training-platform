@@ -87,6 +87,7 @@ onMounted(fetchPapers)
       <el-segmented
         v-model="examType"
         size="large"
+        class="exam-segmented"
         :options="[
           { label: 'CET-4 大学英语四级', value: 'cet4' },
           { label: 'CET-6 大学英语六级', value: 'cet6' },
@@ -95,10 +96,10 @@ onMounted(fetchPapers)
     </div>
 
     <!-- Filter Bar Card -->
-    <el-card shadow="never" body-style="padding: 16px 20px">
+    <el-card shadow="never" class="filter-card">
       <div class="filter-bar">
-        <el-space wrap :size="12">
-          <el-select v-model="yearFilter" clearable placeholder="按年份筛选" style="width: 140px">
+        <div class="filter-controls">
+          <el-select v-model="yearFilter" clearable placeholder="按年份筛选" class="filter-year">
             <el-option v-for="y in yearOptions" :key="y" :label="`${y} 年`" :value="y" />
           </el-select>
 
@@ -107,7 +108,7 @@ onMounted(fetchPapers)
             placeholder="搜索试卷标题（如 2026年6月）"
             :prefix-icon="Search"
             clearable
-            style="width: 280px"
+            class="filter-keyword"
             @keyup.enter="
               () => {
                 page = 1
@@ -134,7 +135,7 @@ onMounted(fetchPapers)
           >
             查询
           </el-button>
-        </el-space>
+        </div>
 
         <el-tag type="info" effect="plain">共 {{ total }} 套真题</el-tag>
       </div>
@@ -225,11 +226,12 @@ onMounted(fetchPapers)
       <el-empty v-else-if="!loading" description="当前筛选条件下没有真题试卷" />
     </div>
 
-    <div v-if="total > pageSize" style="display: flex; justify-content: center">
+    <div v-if="total > pageSize" class="pagination-wrap">
       <el-pagination
         v-model:current-page="page"
         :page-size="pageSize"
         :total="total"
+        :pager-count="5"
         background
         layout="prev, pager, next, total"
         @current-change="fetchPapers"
@@ -254,12 +256,45 @@ onMounted(fetchPapers)
   color: var(--el-text-color-primary);
 }
 
+.filter-card :deep(.el-card__body) {
+  padding: 16px 20px;
+}
+
 .filter-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.filter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-year {
+  width: 140px;
+}
+
+.filter-keyword {
+  width: 280px;
+  max-width: 100%;
+}
+
+.exam-segmented {
+  max-width: 100%;
+}
+
+.pagination-wrap {
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+  padding: 4px 0;
 }
 
 .paper-card {
@@ -272,6 +307,7 @@ onMounted(fetchPapers)
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -296,6 +332,41 @@ onMounted(fetchPapers)
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+@media (max-width: 767px) {
+  .page-title {
+    font-size: 19px;
+  }
+
+  .exam-segmented {
+    width: 100%;
+  }
+
+  .exam-segmented :deep(.el-segmented__group) {
+    width: 100%;
+  }
+
+  .exam-segmented :deep(.el-segmented__item) {
+    flex: 1;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+
+  .filter-card :deep(.el-card__body) {
+    padding: 12px 14px;
+  }
+
+  .filter-year {
+    width: 100%;
+  }
+
+  .filter-keyword {
+    flex: 1;
+    min-width: 160px;
+    width: auto;
+  }
 }
 </style>

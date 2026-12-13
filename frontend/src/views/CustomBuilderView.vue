@@ -324,7 +324,7 @@ onMounted(fetchMyPapers)
               </el-row>
             </el-form>
 
-            <el-space :size="12" style="margin-top: 8px">
+            <el-space wrap :size="12" style="margin-top: 8px">
               <el-button
                 type="primary"
                 size="large"
@@ -347,7 +347,7 @@ onMounted(fetchMyPapers)
             <el-card shadow="never" style="background: var(--el-fill-color-lighter)" body-style="padding: 14px">
               <div class="basket-toolbar">
                 <el-space wrap :size="10">
-                  <el-input v-model="builder.title" placeholder="输入自定义试卷标题" style="width: 260px" />
+                  <el-input v-model="builder.title" placeholder="输入自定义试卷标题" style="width: min(260px, 100%)" />
                   <el-select v-model="builder.examType" style="width: 110px">
                     <el-option label="CET-4" value="cet4" />
                     <el-option label="CET-6" value="cet6" />
@@ -423,7 +423,7 @@ onMounted(fetchMyPapers)
                 </el-table-column>
               </el-table>
 
-              <el-space :size="12">
+              <el-space wrap :size="12">
                 <el-button
                   type="primary"
                   size="large"
@@ -479,7 +479,7 @@ onMounted(fetchMyPapers)
                   </template>
 
                   <div class="mine-title">{{ p.title }}</div>
-                  <el-space :size="12" style="margin-top: 8px">
+                  <el-space wrap :size="12" style="margin-top: 8px">
                     <el-text size="small" type="info">{{ p.group_count }} 个题组</el-text>
                     <el-text size="small" type="info">{{ p.question_count }} 题</el-text>
                     <el-text v-if="p.time_limit_sec" size="small" type="info">
