@@ -89,10 +89,6 @@ let listeningObserver: IntersectionObserver | null = null
 let scrollRafId: number | null = null
 let lastEmittedGroupId: number | null = null
 
-const bankedClozeCount = computed(
-  () => props.items.filter((i) => i.group_type === 'banked_cloze').length,
-)
-
 function getPartAudioItem(part: CetPartNode): PracticeSessionItem | null {
   return part.items.find((i) => i.group_type === 'listening' && Boolean(i.audio_url)) ?? null
 }
@@ -396,7 +392,7 @@ onBeforeUnmount(() => {
             :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
             :focused-question-id="focusedQuestionId"
             :auto-next="autoNext"
-            :is-active-group="bankedClozeCount <= 1 || currentActiveGroupId === item.item_id"
+            :is-active-group="currentActiveGroupId === item.item_id"
             @answer="(qid, val) => emit('answer', qid, val)"
             @attempt-answer="emit('attempt-answer')"
             @focus-question="(qid) => emit('focus-question', qid)"
@@ -410,6 +406,8 @@ onBeforeUnmount(() => {
             :show-answers="showAnswers"
             :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
             :focused-question-id="focusedQuestionId"
+            :auto-next="autoNext"
+            :is-active-group="currentActiveGroupId === item.item_id"
             @answer="(qid, val) => emit('answer', qid, val)"
             @toggle-bookmark="(q) => emit('toggle-bookmark', q)"
             @toggle-wrong-book="(q) => emit('toggle-wrong-book', q)"

@@ -1,16 +1,24 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Star, StarFilled } from '@element-plus/icons-vue'
 import type { PracticeQuestion, PracticeSessionItem } from '@/types'
+import CetFloatingLongReadingCard from './CetFloatingLongReadingCard.vue'
 
-const props = defineProps<{
-  item: PracticeSessionItem
-  mode: 'browse' | 'practice' | 'review'
-  answers?: Record<number, string>
-  showAnswers?: boolean
-  showAnswersInPrint?: boolean
-  focusedQuestionId?: number | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    item: PracticeSessionItem
+    mode: 'browse' | 'practice' | 'review'
+    answers?: Record<number, string>
+    showAnswers?: boolean
+    showAnswersInPrint?: boolean
+    focusedQuestionId?: number | null
+    autoNext?: boolean
+    isActiveGroup?: boolean
+  }>(),
+  {
+    isActiveGroup: true,
+  },
+)
 
 const emit = defineEmits<{
   (e: 'answer', questionId: number, val: string): void
@@ -25,9 +33,57 @@ interface LabeledParagraph {
   text: string
 }
 
+const rootRef = ref<HTMLElement | null>(null)
+const isSectionVisible = ref(false)
+const cardCollapsed = ref(false)
+let sectionObserver: IntersectionObserver | null = null
+
+const floatingVisible = computed(() => isSectionVisible.value && props.isActiveGroup !== false)
+
 const paragraphs = computed<LabeledParagraph[]>(() => props.item.content?.paragraphs || [])
 const paragraphLabels = computed(() => paragraphs.value.map((p) => p.label))
 const highlightedLabel = ref<string | null>(null)
+
+const localQuestionId = ref<number | null>(props.item.questions[0]?.id ?? null)
+
+watch(
+  () => props.focusedQuestionId,
+  (qid) => {
+    if (qid != null && props.item.questions.some((q) => q.id === qid)) {
+      localQuestionId.value = qid
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => props.item.questions.map((q) => q.id).join(','),
+  () => {
+    if (
+      localQuestionId.value == null ||
+      !props.item.questions.some((q) => q.id === localQuestionId.value)
+    ) {
+      localQuestionId.value = props.item.questions[0]?.id ?? null
+    }
+  },
+)
+
+onMounted(() => {
+  if (rootRef.value) {
+    sectionObserver = new IntersectionObserver(
+      (entries) => {
+        isSectionVisible.value = entries.some((entry) => entry.isIntersecting)
+      },
+      { threshold: 0 },
+    )
+    sectionObserver.observe(rootRef.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  sectionObserver?.disconnect()
+  sectionObserver = null
+})
 
 function jumpToParagraph(label: string) {
   highlightedLabel.value = label
@@ -36,19 +92,36 @@ function jumpToParagraph(label: string) {
 }
 
 function handleQuestionFocus(qId: number) {
+  localQuestionId.value = qId
   if (props.mode === 'practice') {
     emit('focus-question', qId)
   }
 }
 
 function handleSelectChange(qId: number, val: string | undefined) {
+  localQuestionId.value = qId
   emit('focus-question', qId)
   emit('answer', qId, val ?? '')
+}
+
+function handleFloatingAnswer(qId: number, val: string) {
+  localQuestionId.value = qId
+  emit('focus-question', qId)
+  emit('answer', qId, val)
+
+  if (val && props.autoNext !== false) {
+    const curIdx = props.item.questions.findIndex((q) => q.id === qId)
+    const next = props.item.questions[curIdx + 1]
+    if (next) {
+      localQuestionId.value = next.id
+      emit('focus-question', next.id)
+    }
+  }
 }
 </script>
 
 <template>
-  <div class="cet-long-reading">
+  <div ref="rootRef" class="cet-long-reading">
     <!-- Centered Bold CET Article Title -->
     <h3 v-if="item.title" class="cet-article-title">
       {{ item.title }}
@@ -201,6 +274,22 @@ function handleSelectChange(qId: number, val: string | undefined) {
         </div>
       </div>
     </div>
+
+    <!-- Single-Question Floating Card (Web only, hidden in Print / PDF) -->
+    <CetFloatingLongReadingCard
+      v-model:collapsed="cardCollapsed"
+      :visible="floatingVisible"
+      :mode="mode"
+      :questions="item.questions"
+      :current-question-id="localQuestionId"
+      :paragraph-labels="paragraphLabels"
+      :answers="answers"
+      :show-answers="showAnswers"
+      @select-question="handleQuestionFocus"
+      @answer="handleFloatingAnswer"
+      @jump-paragraph="jumpToParagraph"
+      @attempt-answer="emit('attempt-answer')"
+    />
   </div>
 </template>
 
