@@ -10,6 +10,7 @@ const props = defineProps<{
   mode: 'browse' | 'practice' | 'review'
   sessionId?: number
   answers?: Record<number, string>
+  showAnswers?: boolean
   includeAnswerLines?: boolean
   showAnswersInPrint?: boolean
 }>()
@@ -90,6 +91,26 @@ async function submitSelfGrade() {
         <el-button type="primary" plain size="small" :icon="EditPen" @click="emit('attempt-answer')">
           {{ isWriting ? '登录并在线作答作文（支持自评计入710估分）' : '登录并在线作答翻译（支持自评计入710估分）' }}
         </el-button>
+      </div>
+
+      <!-- Browse Mode Reference Answer (when showAnswers is enabled) -->
+      <div
+        v-if="showAnswers"
+        class="cet-subjective-ref"
+        :class="{ 'no-print': showAnswersInPrint === false }"
+      >
+        <div class="cet-subjective-ref-title">
+          {{ isWriting ? '参考范文 / 评分提示' : '参考译文 / 评分提示' }}
+        </div>
+        <div v-if="question?.reference_answer" class="cet-subjective-ref-body">
+          {{ question.reference_answer }}
+        </div>
+        <div v-else class="cet-subjective-ref-empty">
+          本题为主观开放题，暂无内置参考{{ isWriting ? '范文' : '译文' }}，建议点击上方按钮在线作答并按 CET 官方评分档位自评。
+        </div>
+        <div v-if="question?.explanation" class="cet-subjective-ref-exp">
+          {{ question.explanation }}
+        </div>
       </div>
 
       <!-- Authentic CET ruled lines for PDF export (and subtle preview) -->
@@ -242,6 +263,45 @@ async function submitSelfGrade() {
   background-color: var(--el-fill-color-lighter);
   display: flex;
   justify-content: center;
+}
+
+.cet-subjective-ref {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--el-color-success-light-5);
+  background-color: var(--el-color-success-light-9);
+}
+
+.cet-subjective-ref-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--el-color-success-dark-2);
+  margin-bottom: 6px;
+}
+
+.cet-subjective-ref-body {
+  font-family: 'Times New Roman', Georgia, serif;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--cet-paper-ink);
+  white-space: pre-wrap;
+}
+
+.cet-subjective-ref-empty {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+
+.cet-subjective-ref-exp {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--el-color-success-light-5);
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--el-text-color-regular);
+  white-space: pre-wrap;
 }
 
 .cet-editor-box {

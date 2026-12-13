@@ -10,6 +10,7 @@ const props = defineProps<{
   flaggedIds?: Set<number>
   strictMock?: boolean
   showStems?: boolean
+  showAnswers?: boolean
   showAnswersInPrint?: boolean
   activeAudioSec?: number
   isAudioActive?: boolean
@@ -132,9 +133,9 @@ function handleOptionClick(qId: number, label: string) {
       </el-space>
     </div>
 
-    <!-- Review Mode Interactive Transcript -->
+    <!-- Review / Browse-with-Answers Interactive Transcript -->
     <el-collapse
-      v-if="mode === 'review' && transcriptList.length > 0"
+      v-if="(mode === 'review' || (mode === 'browse' && showAnswers)) && transcriptList.length > 0"
       v-model="transcriptOpen"
       class="cet-transcript-collapse no-print"
     >
@@ -194,7 +195,9 @@ function handleOptionClick(qId: number, label: string) {
                   'is-interactive': mode === 'practice',
                   'is-browse': mode === 'browse',
                   'is-selected': mode === 'practice' && answers?.[q.id] === opt.label,
-                  'is-correct': mode === 'review' && opt.label === q.correct_answer,
+                  'is-correct':
+                    (mode === 'review' || (mode === 'browse' && showAnswers)) &&
+                    opt.label === q.correct_answer,
                   'is-wrong':
                     mode === 'review' &&
                     answers?.[q.id] === opt.label &&
@@ -257,6 +260,32 @@ function handleOptionClick(qId: number, label: string) {
                   {{ q.is_in_wrong_book ? '在错题本' : '加入错题本' }}
                 </el-button>
               </el-space>
+            </div>
+            <div
+              v-else-if="mode === 'browse' && showAnswers && (q.correct_answer || q.explanation)"
+              class="cet-review-meta"
+              :class="{ 'no-print': showAnswersInPrint === false }"
+            >
+              <el-space :size="12" wrap>
+                <el-text v-if="q.correct_answer" size="small">
+                  参考答案：
+                  <el-text size="small" tag="b" type="success">{{ q.correct_answer }}</el-text>
+                </el-text>
+                <el-button
+                  v-if="q.audio_start_sec != null"
+                  class="no-print"
+                  size="small"
+                  type="primary"
+                  link
+                  :icon="Headset"
+                  @click="playQuestionAudio(q.audio_start_sec, q.audio_end_sec)"
+                >
+                  听本题读题
+                </el-button>
+              </el-space>
+              <div v-if="q.explanation" class="cet-browse-explanation">
+                {{ q.explanation }}
+              </div>
             </div>
           </div>
 
@@ -487,6 +516,14 @@ function handleOptionClick(qId: number, label: string) {
   margin-top: 6px;
   padding-top: 4px;
   border-top: 1px dashed var(--el-border-color-lighter);
+}
+
+.cet-browse-explanation {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+  white-space: pre-wrap;
 }
 
 .cet-q-actions {

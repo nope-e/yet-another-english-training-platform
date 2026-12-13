@@ -9,6 +9,7 @@ const props = defineProps<{
   mode: 'browse' | 'practice' | 'review'
   answers?: Record<number, string>
   flaggedIds?: Set<number>
+  showAnswers?: boolean
   showAnswersInPrint?: boolean
 }>()
 
@@ -101,7 +102,9 @@ function handleOptionClick(qId: number, label: string) {
               'is-interactive': mode === 'practice',
               'is-browse': mode === 'browse',
               'is-selected': mode === 'practice' && answers?.[q.id] === opt.label,
-              'is-correct': mode === 'review' && opt.label === q.correct_answer,
+              'is-correct':
+                (mode === 'review' || (mode === 'browse' && showAnswers)) &&
+                opt.label === q.correct_answer,
               'is-wrong':
                 mode === 'review' &&
                 answers?.[q.id] === opt.label &&
@@ -153,6 +156,19 @@ function handleOptionClick(qId: number, label: string) {
               {{ q.is_in_wrong_book ? '在错题本' : '加入错题本' }}
             </el-button>
           </el-space>
+        </div>
+        <div
+          v-else-if="mode === 'browse' && showAnswers && (q.correct_answer || q.explanation)"
+          class="cr-review-meta"
+          :class="{ 'no-print': showAnswersInPrint === false }"
+        >
+          <el-text v-if="q.correct_answer" size="small">
+            参考答案：
+            <el-text size="small" tag="b" type="success">{{ q.correct_answer }}</el-text>
+          </el-text>
+          <div v-if="q.explanation" class="cr-browse-explanation">
+            {{ q.explanation }}
+          </div>
         </div>
       </div>
     </div>
@@ -310,6 +326,14 @@ function handleOptionClick(qId: number, label: string) {
   padding-left: 24px;
   padding-top: 4px;
   border-top: 1px dashed var(--el-border-color-lighter);
+}
+
+.cr-browse-explanation {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+  white-space: pre-wrap;
 }
 
 @media (max-width: 640px) {

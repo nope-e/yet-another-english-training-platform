@@ -24,6 +24,7 @@ const props = defineProps<{
   flaggedIds?: Set<number>
   strictMock?: boolean
   showListeningStems?: boolean
+  showAnswers?: boolean
   printOptions?: CetPrintOptions
   activeAudioItemId?: number | null
   activeAudioSec?: number
@@ -210,6 +211,7 @@ onBeforeUnmount(() => {
             :mode="resolveItemMode(item)"
             :session-id="sessionId"
             :answers="answers"
+            :show-answers="showAnswers"
             :include-answer-lines="printOptions?.includeAnswerLines ?? true"
             :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
             @answer="(qid, val) => emit('answer', qid, val)"
@@ -225,6 +227,7 @@ onBeforeUnmount(() => {
             :flagged-ids="flaggedIds"
             :strict-mock="strictMock"
             :show-stems="effectiveShowListeningStems"
+            :show-answers="showAnswers"
             :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
             :is-audio-active="activeAudioItemId === item.item_id"
             :active-audio-sec="activeAudioSec"
@@ -241,6 +244,7 @@ onBeforeUnmount(() => {
             :item="item"
             :mode="resolveItemMode(item)"
             :answers="answers"
+            :show-answers="showAnswers"
             :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
             @answer="(qid, val) => emit('answer', qid, val)"
             @attempt-answer="emit('attempt-answer')"
@@ -251,6 +255,7 @@ onBeforeUnmount(() => {
             :item="item"
             :mode="resolveItemMode(item)"
             :answers="answers"
+            :show-answers="showAnswers"
             :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
             @answer="(qid, val) => emit('answer', qid, val)"
             @toggle-bookmark="(q) => emit('toggle-bookmark', q)"
@@ -265,6 +270,7 @@ onBeforeUnmount(() => {
             :mode="resolveItemMode(item)"
             :answers="answers"
             :flagged-ids="flaggedIds"
+            :show-answers="showAnswers"
             :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
             @answer="(qid, val) => emit('answer', qid, val)"
             @toggle-flag="(qid) => emit('toggle-flag', qid)"

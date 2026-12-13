@@ -14,7 +14,6 @@ use crate::entities::{
 };
 use crate::error::{AppError, AppResult};
 use crate::services::group_service::default_section_key;
-use crate::services::practice_service::sanitize_group_content_for_in_progress;
 use rand::seq::SliceRandom;
 use rust_decimal::prelude::ToPrimitive;
 use sea_orm::sea_query::{extension::postgres::PgExpr, Expr};
@@ -323,9 +322,9 @@ pub async fn get_paper_preview(
                     weight: q.weight.to_f64().unwrap_or(1.0),
                     user_answer_id: None,
                     user_answer: None,
-                    correct_answer: None,
-                    reference_answer: None,
-                    explanation: None,
+                    correct_answer: q.correct_answer,
+                    reference_answer: q.reference_answer,
+                    explanation: q.explanation,
                     is_correct: None,
                     score: None,
                     ai_feedback: None,
@@ -345,7 +344,7 @@ pub async fn get_paper_preview(
                 None => (None, None),
             };
 
-        let content = sanitize_group_content_for_in_progress(g.group_type, &g.content);
+        let content = g.content.clone();
 
         items_dto.push(PracticeSessionItemDto {
             item_id: pi.id,

@@ -33,6 +33,7 @@ const paper = ref<PaperPreview | null>(null)
 const activeGroupId = ref<number | null>(null)
 const mobileNavVisible = ref(false)
 const showListeningStems = ref(false)
+const showAnswers = ref(false)
 const pdfDialogVisible = ref(false)
 
 // Shared floating audio state
@@ -156,6 +157,9 @@ async function handleExportPdf() {
   }, 180)
 }
 
+watch(showAnswers, (val) => {
+  printOptions.value.includeAnswersInReport = val
+})
 watch(paperId, fetchPaper)
 onMounted(fetchPaper)
 </script>
@@ -194,6 +198,17 @@ onMounted(fetchPaper)
       <el-space :size="8" wrap>
         <CetPaperZoomControl />
         <ThemeToggleButton />
+        <el-tooltip content="开启后在试卷中直接标出各题参考答案（含听力原文），也可在左侧工具卡片查看答案总览" placement="bottom">
+          <el-button
+            size="small"
+            :type="showAnswers ? 'success' : 'default'"
+            :plain="!showAnswers"
+            @click="showAnswers = !showAnswers"
+          >
+            {{ showAnswers ? '已显答案' : '显示答案' }}
+          </el-button>
+        </el-tooltip>
+
         <el-tooltip content="真实 CET 纸质卷不印刷听力题干，开启后可在浏览时辅助对照" placement="bottom">
           <el-button
             size="small"
@@ -255,6 +270,7 @@ onMounted(fetchPaper)
           :exam-type="paper.exam_type"
           mode="browse"
           :active-group-id="activeGroupId"
+          v-model:show-answers="showAnswers"
           @jump-group="jumpToGroup"
           @jump-question="jumpToQuestion"
           @jump-part="jumpToPart"
@@ -272,6 +288,7 @@ onMounted(fetchPaper)
           :items="paper.items"
           mode="browse"
           :show-listening-stems="showListeningStems"
+          :show-answers="showAnswers"
           :print-options="printOptions"
           :active-audio-item-id="audioItem?.item_id ?? null"
           :active-audio-sec="audioSec"
@@ -302,6 +319,7 @@ onMounted(fetchPaper)
         :exam-type="paper.exam_type"
         mode="browse"
         :active-group-id="activeGroupId"
+        v-model:show-answers="showAnswers"
         @jump-group="jumpToGroup"
         @jump-question="jumpToQuestion"
         @jump-part="jumpToPart"

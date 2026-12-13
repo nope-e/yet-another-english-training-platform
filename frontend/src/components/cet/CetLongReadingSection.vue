@@ -7,6 +7,7 @@ const props = defineProps<{
   item: PracticeSessionItem
   mode: 'browse' | 'practice' | 'review'
   answers?: Record<number, string>
+  showAnswers?: boolean
   showAnswersInPrint?: boolean
 }>()
 
@@ -86,15 +87,36 @@ function jumpToParagraph(label: string) {
           <span class="statement-no">{{ q.display_no ?? q.order_in_group }}.</span>
           <span class="statement-text">{{ q.stem }}</span>
 
-          <!-- Browse Mode: Authentic blank slot -->
-          <span
-            v-if="mode === 'browse'"
-            class="cet-lr-blank-slot"
-            title="登录后可在线作答"
-            @click="emit('attempt-answer')"
-          >
-            [ &nbsp;&nbsp;&nbsp; ]
-          </span>
+          <!-- Browse Mode: Authentic blank slot or answer badge -->
+          <template v-if="mode === 'browse'">
+            <el-space
+              v-if="showAnswers && q.correct_answer"
+              :size="6"
+              style="flex-shrink: 0"
+              :class="{ 'no-print': showAnswersInPrint === false }"
+            >
+              <el-tag size="small" type="success" effect="light">
+                答案：{{ q.correct_answer }}
+              </el-tag>
+              <el-button
+                class="no-print"
+                size="small"
+                type="primary"
+                link
+                @click="jumpToParagraph(q.correct_answer!)"
+              >
+                定位 [{{ q.correct_answer }}]
+              </el-button>
+            </el-space>
+            <span
+              v-else
+              class="cet-lr-blank-slot"
+              title="登录后可在线作答"
+              @click="emit('attempt-answer')"
+            >
+              [ &nbsp;&nbsp;&nbsp; ]
+            </span>
+          </template>
 
           <!-- Practice Mode: Element Plus Select -->
           <el-select

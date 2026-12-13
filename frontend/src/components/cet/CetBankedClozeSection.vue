@@ -6,6 +6,7 @@ const props = defineProps<{
   item: PracticeSessionItem
   mode: 'browse' | 'practice' | 'review'
   answers?: Record<number, string>
+  showAnswers?: boolean
   showAnswersInPrint?: boolean
 }>()
 
@@ -50,6 +51,18 @@ const usedLabelMap = computed(() => {
     if (chosen) {
       if (!m[chosen]) m[chosen] = []
       m[chosen].push(q.display_no ?? q.order_in_group)
+    }
+  }
+  return m
+})
+
+const correctLabelMap = computed(() => {
+  const m: Record<string, number[]> = {}
+  for (const q of props.item.questions) {
+    const ans = q.correct_answer
+    if (ans) {
+      if (!m[ans]) m[ans] = []
+      m[ans].push(q.display_no ?? q.order_in_group)
     }
   }
   return m
@@ -138,7 +151,9 @@ function selectWord(label: string) {
             :class="{
               'is-active': mode === 'practice' && activeQuestionId === seg.question.id,
               'is-filled': mode === 'practice' && Boolean(answers?.[seg.question.id]),
-              'is-correct': mode === 'review' && seg.question.is_correct === true,
+              'is-correct':
+                (mode === 'review' && seg.question.is_correct === true) ||
+                (mode === 'browse' && showAnswers && Boolean(seg.question.correct_answer)),
               'is-wrong': mode === 'review' && seg.question.is_correct === false,
             }"
             @click="handleBlankClick(seg.question.id)"
@@ -147,6 +162,11 @@ function selectWord(label: string) {
             <template v-if="mode === 'practice' && answers?.[seg.question.id]">
               <span class="blank-val">
                 {{ answers[seg.question.id] }} {{ wordByLabel[answers[seg.question.id]!] || '' }}
+              </span>
+            </template>
+            <template v-else-if="mode === 'browse' && showAnswers && seg.question.correct_answer">
+              <span class="blank-val" :class="{ 'no-print': showAnswersInPrint === false }">
+                {{ seg.question.correct_answer }} {{ wordByLabel[seg.question.correct_answer] || '' }}
               </span>
             </template>
             <template v-else-if="mode === 'review'">
@@ -221,6 +241,16 @@ function selectWord(label: string) {
             class="wb-used-tag no-print"
           >
             #{{ usedLabelMap[wb.label]?.join(',') }}
+          </el-tag>
+          <el-tag
+            v-else-if="mode === 'browse' && showAnswers && correctLabelMap[wb.label]?.length"
+            size="small"
+            type="success"
+            effect="light"
+            class="wb-used-tag"
+            :class="{ 'no-print': showAnswersInPrint === false }"
+          >
+            #{{ correctLabelMap[wb.label]?.join(',') }}
           </el-tag>
         </div>
       </div>

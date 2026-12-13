@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Check, Flag, Search } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { Check, CopyDocument, Flag, Search } from '@element-plus/icons-vue'
 import type { ExamType, PracticeSessionItem } from '@/types'
 import {
   buildCetHierarchy,
@@ -16,17 +17,32 @@ const props = defineProps<{
   activeGroupId?: number | null
   answers?: Record<number, string>
   flaggedIds?: Set<number>
+  showAnswers?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'jump-group', itemId: number): void
   (e: 'jump-question', questionId: number, itemId: number): void
   (e: 'jump-part', partKey: CetPartKey): void
+  (e: 'update:showAnswers', val: boolean): void
 }>()
 
-const navTab = ref<'groups' | 'questions'>('groups')
+const navTab = ref<'groups' | 'questions' | 'answers'>('groups')
 const searchKeyword = ref('')
 const selectedPart = ref<'all' | CetPartKey>('all')
+
+const navTabOptions = computed(() =>
+  props.mode === 'browse'
+    ? [
+        { label: '找题组', value: 'groups' },
+        { label: '题号', value: 'questions' },
+        { label: '答案总览', value: 'answers' },
+      ]
+    : [
+        { label: '快速找题组', value: 'groups' },
+        { label: '答题卡', value: 'questions' },
+      ],
+)
 
 const cetParts = computed(() => buildCetHierarchy(props.items, props.examType))
 
@@ -138,6 +154,51 @@ function questionShortLabel(item: PracticeSessionItem, q: PracticeSessionItem['q
   if (item.group_type === 'translation') return '译'
   return String(q.display_no ?? q.order_in_group)
 }
+
+function getWordBankWord(item: PracticeSessionItem, label: string | null): string {
+  if (item.group_type !== 'banked_cloze' || !label) return ''
+  const wb: { label: string; word: string }[] = item.content?.word_bank || []
+  return wb.find((w) => w.label === label)?.word || ''
+}
+
+function formatAnswerTooltip(item: PracticeSessionItem, q: PracticeSessionItem['questions'][number]): string {
+  const no = q.display_no ?? q.order_in_group
+  const ans = q.correct_answer || '暂无'
+  const word = getWordBankWord(item, q.correct_answer)
+  return word ? `第 ${no} 题：${ans} (${word})（点击跳转）` : `第 ${no} 题：${ans}（点击跳转）`
+}
+
+async function copyAllAnswers() {
+  const lines: string[] = []
+  for (const part of cetParts.value) {
+    const partEntries: string[] = []
+    for (const sec of part.sections) {
+      for (const item of sec.items) {
+        if (item.group_type === 'writing' || item.group_type === 'translation') continue
+        for (const q of item.questions) {
+          if (q.correct_answer) {
+            const no = q.display_no ?? q.order_in_group
+            const word = getWordBankWord(item, q.correct_answer)
+            partEntries.push(word ? `${no}.${q.correct_answer}(${word})` : `${no}.${q.correct_answer}`)
+          }
+        }
+      }
+    }
+    if (partEntries.length > 0) {
+      lines.push(`${part.roman} ${part.chineseTitle}: ${partEntries.join('  ')}`)
+    }
+  }
+  if (lines.length === 0) {
+    ElMessage.info('当前试卷暂无可复制的客观题答案')
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'))
+    ElMessage.success('已复制全部客观题答案')
+  } catch {
+    ElMessage.warning('复制失败，请检查浏览器剪贴板权限')
+  }
+}
 </script>
 
 <template>
@@ -147,10 +208,7 @@ function questionShortLabel(item: PracticeSessionItem, q: PracticeSessionItem['q
         v-model="navTab"
         size="small"
         block
-        :options="[
-          { label: '快速找题组', value: 'groups' },
-          { label: mode === 'browse' ? '题号索引' : '答题卡', value: 'questions' },
-        ]"
+        :options="navTabOptions"
       />
     </div>
 
@@ -294,7 +352,7 @@ function questionShortLabel(item: PracticeSessionItem, q: PracticeSessionItem['q
       </div>
 
       <!-- Tab 2: Question Number Grid / Answer Sheet -->
-      <div v-else class="question-sheet">
+      <div v-else-if="navTab === 'questions'" class="question-sheet">
         <div v-if="mode === 'practice'" class="sheet-legend">
           <el-tag size="small" type="primary" effect="dark">已答</el-tag>
           <el-tag size="small" type="info" effect="plain">未答</el-tag>
@@ -343,6 +401,76 @@ function questionShortLabel(item: PracticeSessionItem, q: PracticeSessionItem['q
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- Tab 3: Answer Overview (Browse Mode) -->
+      <div v-else class="answer-overview">
+        <div class="answer-overview-toolbar">
+          <div class="answer-sync-switch">
+            <el-text size="small" type="info">卷面显示答案</el-text>
+            <el-switch
+              :model-value="Boolean(showAnswers)"
+              size="small"
+              @change="(val: string | number | boolean) => emit('update:showAnswers', Boolean(val))"
+            />
+          </div>
+          <el-button
+            size="small"
+            type="primary"
+            link
+            :icon="CopyDocument"
+            @click="copyAllAnswers"
+          >
+            复制
+          </el-button>
+        </div>
+
+        <div v-for="part in filteredParts" :key="part.key" class="sheet-part">
+          <div class="sheet-part-title" @click="emit('jump-part', part.key)">
+            {{ part.roman }} {{ part.chineseTitle }}
+          </div>
+          <div v-for="sec in part.sections" :key="sec.key" class="sheet-sec">
+            <div v-for="(item, idx) in sec.items" :key="item.item_id" class="sheet-group">
+              <div class="sheet-group-label" @click="emit('jump-group', item.item_id)">
+                {{ formatGroupNavTitle(item, idx) }}
+              </div>
+
+              <div
+                v-if="item.group_type === 'writing' || item.group_type === 'translation'"
+                class="answer-subjective-row"
+                @click="emit('jump-group', item.item_id)"
+              >
+                <span>
+                  {{
+                    item.questions[0]?.reference_answer
+                      ? `查看参考${item.group_type === 'writing' ? '范文' : '译文'}`
+                      : '主观开放题（无固定答案）'
+                  }}
+                </span>
+              </div>
+
+              <div v-else class="answer-key-grid">
+                <button
+                  v-for="q in item.questions"
+                  :key="q.id"
+                  type="button"
+                  class="answer-key-chip"
+                  :title="formatAnswerTooltip(item, q)"
+                  @click="emit('jump-question', q.id, item.item_id)"
+                >
+                  <span class="ans-no">{{ q.display_no ?? q.order_in_group }}</span>
+                  <span class="ans-val">{{ q.correct_answer || '-' }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <el-empty
+          v-if="filteredParts.length === 0"
+          description="未找到匹配的题目答案"
+          :image-size="48"
+        />
       </div>
       </el-scrollbar>
     </div>
@@ -536,5 +664,82 @@ function questionShortLabel(item: PracticeSessionItem, q: PracticeSessionItem['q
   min-width: 34px;
   padding: 0 6px;
   margin-left: 0 !important;
+}
+
+.answer-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 4px;
+}
+
+.answer-overview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background-color: var(--el-fill-color-lighter);
+  border: 1px solid var(--el-border-color-lighter);
+}
+
+.answer-sync-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.answer-key-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.answer-key-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--el-border-color-lighter);
+  background-color: var(--el-fill-color-blank);
+  cursor: pointer;
+  transition: all 0.15s;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.answer-key-chip:hover {
+  border-color: var(--el-color-success);
+  background-color: var(--el-color-success-light-9);
+}
+
+.ans-no {
+  color: var(--el-text-color-secondary);
+  font-size: 11.5px;
+}
+
+.ans-val {
+  font-weight: 700;
+  color: var(--el-color-success-dark-2);
+}
+
+.answer-subjective-row {
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px dashed var(--el-border-color);
+  background-color: var(--el-fill-color-lighter);
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.answer-subjective-row:hover {
+  border-color: var(--el-color-primary-light-5);
+  color: var(--el-color-primary);
 }
 </style>
