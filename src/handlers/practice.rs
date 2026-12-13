@@ -2,7 +2,7 @@ use crate::auth::extractor::AuthUser;
 use crate::dto::common::ApiResponse;
 use crate::dto::practice::{
     CreateSessionRequest, ListSessionsQuery, SaveAnswersRequest, SelfGradeRequest,
-    SubmitSessionRequest,
+    SubmitItemRequest, SubmitSessionRequest,
 };
 use crate::error::AppResult;
 use crate::services::practice_service;
@@ -68,6 +68,25 @@ async fn submit_session(
     Ok(HttpResponse::Ok().json(ApiResponse::ok(data)))
 }
 
+async fn submit_item(
+    state: web::Data<AppState>,
+    user: AuthUser,
+    path: web::Path<(i64, i64)>,
+    body: web::Json<SubmitItemRequest>,
+) -> AppResult<HttpResponse> {
+    let (session_id, item_id) = path.into_inner();
+    let data = practice_service::submit_session_item(
+        &state.db,
+        &state.config,
+        user.user_id,
+        session_id,
+        item_id,
+        body.into_inner(),
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(data)))
+}
+
 async fn self_grade(
     state: web::Data<AppState>,
     user: AuthUser,
@@ -103,6 +122,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .route("", web::get().to(list_sessions))
             .route("/{id}", web::get().to(get_session))
             .route("/{id}/answers", web::put().to(save_answers))
+            .route("/{id}/items/{item_id}/submit", web::post().to(submit_item))
             .route("/{id}/submit", web::post().to(submit_session))
             .route(
                 "/{session_id}/answers/{answer_id}/self-grade",

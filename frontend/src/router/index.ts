@@ -13,14 +13,8 @@ const router = createRouter({
     {
       path: '/',
       component: () => import('@/layouts/MainLayout.vue'),
-      redirect: '/dashboard',
-      meta: { requiresAuth: true },
+      redirect: '/papers',
       children: [
-        {
-          path: 'dashboard',
-          name: 'dashboard',
-          component: () => import('@/views/DashboardView.vue'),
-        },
         {
           path: 'papers',
           name: 'papers',
@@ -37,11 +31,21 @@ const router = createRouter({
           component: () => import('@/views/CustomBuilderView.vue'),
         },
         {
+          path: 'dashboard',
+          name: 'dashboard',
+          component: () => import('@/views/DashboardView.vue'),
+        },
+        {
           path: 'review',
           name: 'review',
           component: () => import('@/views/ReviewBookView.vue'),
         },
       ],
+    },
+    {
+      path: '/papers/:paperId',
+      name: 'paper-browse',
+      component: () => import('@/views/PaperBrowseView.vue'),
     },
     {
       path: '/practice/:sessionId',
@@ -67,7 +71,7 @@ router.beforeEach(async (to) => {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
   if (to.meta.guestOnly && auth.isAuthenticated) {
-    return { name: 'dashboard' }
+    return { name: 'papers' }
   }
   return true
 })

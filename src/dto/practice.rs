@@ -155,6 +155,13 @@ pub struct SubmitSessionRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct SubmitItemRequest {
+    pub elapsed_sec: Option<i32>,
+    #[serde(default)]
+    pub answers: Vec<SaveAnswerEntry>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct SelfGradeRequest {
     pub score: f64,
     pub comment: Option<String>,

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts'
+import { useThemeStore } from '@/stores/theme'
 import type { ScoreTrendPoint } from '@/types'
 
 const props = defineProps<{
   points: ScoreTrendPoint[]
 }>()
 
+const theme = useThemeStore()
 const chartRef = ref<HTMLDivElement | null>(null)
 let instance: echarts.ECharts | null = null
 
@@ -20,10 +22,16 @@ function render() {
     return `${d.getMonth() + 1}/${d.getDate()}`
   })
   const scores = props.points.map((p) => p.scaled_score)
+  const axisColor = theme.isDark ? '#4b5563' : '#cbd5e1'
+  const labelColor = theme.isDark ? '#9ca3af' : '#64748b'
+  const splitColor = theme.isDark ? '#272b36' : '#f1f5f9'
 
   instance.setOption({
     tooltip: {
       trigger: 'axis',
+      backgroundColor: theme.isDark ? '#1f2937' : '#ffffff',
+      borderColor: theme.isDark ? '#374151' : '#e5e7eb',
+      textStyle: { color: theme.isDark ? '#f3f4f6' : '#111827' },
       formatter: (params: any) => {
         const idx = params[0]?.dataIndex ?? 0
         const pt = props.points[idx]
@@ -39,15 +47,15 @@ function render() {
     xAxis: {
       type: 'category',
       data: labels,
-      axisLine: { lineStyle: { color: '#cbd5e1' } },
-      axisLabel: { color: '#64748b' },
+      axisLine: { lineStyle: { color: axisColor } },
+      axisLabel: { color: labelColor },
     },
     yAxis: {
       type: 'value',
       min: 0,
       max: 710,
-      splitLine: { lineStyle: { color: '#f1f5f9' } },
-      axisLabel: { color: '#64748b' },
+      splitLine: { lineStyle: { color: splitColor } },
+      axisLabel: { color: labelColor },
     },
     series: [
       {
@@ -83,7 +91,7 @@ onMounted(() => {
   window.addEventListener('resize', handleResize)
 })
 
-watch(() => props.points, render, { deep: true })
+watch([() => props.points, () => theme.isDark], render, { deep: true })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)

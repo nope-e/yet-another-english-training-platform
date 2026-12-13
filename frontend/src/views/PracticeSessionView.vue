@@ -1,26 +1,61 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, ArrowRight, Grid, Timer, Check } from '@element-plus/icons-vue'
+import { ArrowLeft, Check, Menu, Printer, Timer } from '@element-plus/icons-vue'
+import { reviewApi } from '@/api'
 import { usePracticeStore } from '@/stores/practice'
-import { GROUP_TYPE_LABELS, PRACTICE_MODE_LABELS } from '@/types'
-import ListeningGroup from '@/components/practice/ListeningGroup.vue'
-import BankedClozeGroup from '@/components/practice/BankedClozeGroup.vue'
-import LongReadingGroup from '@/components/practice/LongReadingGroup.vue'
-import CarefulReadingGroup from '@/components/practice/CarefulReadingGroup.vue'
-import SubjectiveGroup from '@/components/practice/SubjectiveGroup.vue'
-import AnswerSheetDrawer from '@/components/practice/AnswerSheetDrawer.vue'
+import { usePaperZoomStore } from '@/stores/paperZoom'
+import { PRACTICE_MODE_LABELS, type PracticeQuestion, type PracticeSessionItem, type SessionDetail } from '@/types'
+import {
+  triggerVectorPdfExport,
+  type CetPartKey,
+  type CetPrintOptions,
+} from '@/utils/cetPaper'
+import CetPaperSheet from '@/components/cet/CetPaperSheet.vue'
+import CetPaperNavigator from '@/components/cet/CetPaperNavigator.vue'
+import CetContextSubBar from '@/components/cet/CetContextSubBar.vue'
+import CetFloatingAudioBar from '@/components/cet/CetFloatingAudioBar.vue'
+import PdfExportDialog from '@/components/cet/PdfExportDialog.vue'
+import CetPaperZoomControl from '@/components/cet/CetPaperZoomControl.vue'
+import ThemeToggleButton from '@/components/common/ThemeToggleButton.vue'
 
 const route = useRoute()
 const router = useRouter()
 const store = usePracticeStore()
+const paperZoom = usePaperZoomStore()
 
-const sheetVisible = ref(false)
 const submitting = ref(false)
+const activeGroupId = ref<number | null>(null)
+const mobileNavVisible = ref(false)
+const pdfDialogVisible = ref(false)
 let clockInterval: ReturnType<typeof setInterval> | null = null
 
+const audioItem = ref<PracticeSessionItem | null>(null)
+const audioSec = ref(0)
+const playRequest = ref<{
+  itemId: number
+  start: number
+  end?: number | null
+  nonce: number
+} | null>(null)
+
+const printOptions = ref<CetPrintOptions>({
+  includeAnswerLines: true,
+  includeListeningStems: false,
+  pageBreakByPart: false,
+  includeAnswersInReport: false,
+})
+
 const sessionId = computed(() => Number(route.params.sessionId))
+
+const paperTitle = computed(
+  () => store.session?.paper_title || `分题专项练习 #${sessionId.value}`,
+)
+
+const activeItem = computed(
+  () => store.session?.items.find((i) => i.item_id === activeGroupId.value) ?? null,
+)
 
 const timerText = computed(() => {
   const s = store.session
@@ -44,6 +79,79 @@ const isLowTime = computed(() => {
   if (!s?.is_timed || !s.time_limit_sec) return false
   return s.time_limit_sec - store.elapsedSec <= 300
 })
+
+function scrollToElement(id: string) {
+  const el = document.getElementById(id)
+  el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  mobileNavVisible.value = false
+}
+
+function jumpToGroup(itemId: number) {
+  activeGroupId.value = itemId
+  scrollToElement(`cet-group-${itemId}`)
+}
+
+function jumpToQuestion(questionId: number, itemId: number) {
+  activeGroupId.value = itemId
+  const qEl = document.getElementById(`cet-q-${questionId}`)
+  if (qEl) {
+    qEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  } else {
+    scrollToElement(`cet-group-${itemId}`)
+  }
+  mobileNavVisible.value = false
+}
+
+function jumpToPart(partKey: CetPartKey) {
+  scrollToElement(`cet-part-${partKey}`)
+}
+
+function handlePlayAudio(payload: {
+  item: PracticeSessionItem
+  start: number
+  end?: number | null
+}) {
+  audioItem.value = payload.item
+  playRequest.value = {
+    itemId: payload.item.item_id,
+    start: payload.start,
+    end: payload.end ?? null,
+    nonce: Date.now(),
+  }
+}
+
+function handlePlayListeningGroup(item: PracticeSessionItem) {
+  handlePlayAudio({
+    item,
+    start: item.audio_start_sec ?? 0,
+    end: item.audio_end_sec ?? null,
+  })
+}
+
+async function handleSubmitGroup(itemId: number) {
+  const updated = await store.submitItem(itemId)
+  if (updated) {
+    ElMessage.success('本题组已实时判分，可对照解析或继续作答下一题组')
+  }
+}
+
+async function toggleBookmark(q: PracticeQuestion) {
+  const next = !q.is_bookmarked
+  await reviewApi.update(q.id, { is_bookmarked: next })
+  q.is_bookmarked = next
+  ElMessage.success(next ? '已收藏' : '已取消收藏')
+}
+
+async function toggleWrongBook(q: PracticeQuestion) {
+  const next = !q.is_in_wrong_book
+  await reviewApi.update(q.id, { is_in_wrong_book: next })
+  q.is_in_wrong_book = next
+  ElMessage.success(next ? '已加入错题本' : '已移出错题本')
+}
+
+function handleGraded(updated: SessionDetail) {
+  store.hydrate(updated)
+}
 
 async function handleSubmit() {
   const unanswered = store.totalQuestionSlots - store.answeredCount
@@ -72,7 +180,15 @@ async function handleSubmit() {
 
 async function handleBack() {
   await store.flushSave()
-  router.push('/dashboard')
+  router.push('/papers')
+}
+
+async function handleExportPdf() {
+  pdfDialogVisible.value = false
+  await nextTick()
+  setTimeout(() => {
+    triggerVectorPdfExport(paperTitle.value)
+  }, 180)
 }
 
 onMounted(async () => {
@@ -81,6 +197,8 @@ onMounted(async () => {
     router.replace(`/practice/${detail.id}/report`)
     return
   }
+  activeGroupId.value = detail.items[0]?.item_id ?? null
+  audioItem.value = detail.items.find((i) => i.group_type === 'listening' && i.audio_url) ?? null
 
   clockInterval = setInterval(() => {
     if (store.session?.status === 'in_progress') {
@@ -96,161 +214,281 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-50 flex flex-col" v-loading="store.loading">
-    <!-- Top Exam Sticky Header -->
-    <header class="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 lg:px-8 h-16 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3 min-w-0">
-        <el-button text @click="handleBack">
-          <el-icon class="mr-1"><ArrowLeft /></el-icon>
-          暂存退出
+  <div class="cet-workspace-shell" v-loading="store.loading">
+    <!-- Sleek 48px Top Sticky Practice Toolbar -->
+    <header class="cet-sticky-header no-print">
+      <div class="header-left">
+        <el-button text size="small" :icon="ArrowLeft" @click="handleBack">暂存退出</el-button>
+        <el-divider direction="vertical" />
+        <el-button
+          class="mobile-nav-btn"
+          size="small"
+          plain
+          :icon="Menu"
+          @click="mobileNavVisible = true"
+        >
+          题组 / 答题卡
         </el-button>
-        <div class="h-5 w-px bg-slate-200" />
-        <div class="min-w-0">
-          <div class="text-sm font-bold text-slate-900 truncate">
-            {{ store.session?.paper_title || `分题专项练习 #${sessionId}` }}
-          </div>
-          <div class="text-xs text-slate-400 flex items-center gap-2">
-            <span v-if="store.session">
-              {{ store.session.exam_type.toUpperCase() }} ·
-              {{ PRACTICE_MODE_LABELS[store.session.mode] }}
-            </span>
-            <span>·</span>
-            <span>已答 {{ store.answeredCount }} / {{ store.totalQuestionSlots }}</span>
-            <span v-if="store.saving" class="text-indigo-500">自动保存中...</span>
-            <span v-else-if="store.lastSavedAt" class="text-emerald-600">
-              已保存 {{ store.lastSavedAt }}
-            </span>
-          </div>
+        <div class="header-title-wrap">
+          <span class="header-title">{{ paperTitle }}</span>
+          <el-tag
+            v-if="store.session"
+            size="small"
+            :type="store.session.exam_type === 'cet4' ? 'primary' : 'warning'"
+          >
+            {{ store.session.exam_type.toUpperCase() }} · {{ PRACTICE_MODE_LABELS[store.session.mode] }}
+          </el-tag>
+          <el-text size="small" type="info">
+            {{ store.answeredCount }}/{{ store.totalQuestionSlots }}
+          </el-text>
+          <el-tag v-if="store.saving" size="small" type="primary" effect="plain">保存中</el-tag>
+          <el-tag v-else-if="store.lastSavedAt" size="small" type="success" effect="plain">
+            已保存 {{ store.lastSavedAt }}
+          </el-tag>
         </div>
       </div>
 
-      <div class="flex items-center gap-3 shrink-0">
-        <div
-          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-mono text-sm font-bold"
-          :class="
-            isLowTime ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-800'
-          "
+      <el-space :size="8" wrap>
+        <CetPaperZoomControl />
+        <ThemeToggleButton />
+        <el-tag
+          size="default"
+          :type="isLowTime ? 'danger' : 'info'"
+          effect="light"
+          class="timer-tag"
         >
-          <el-icon><Timer /></el-icon>
-          <span>{{ timerText }}</span>
-        </div>
+          <el-space :size="4">
+            <el-icon><Timer /></el-icon>
+            <span>{{ timerText }}</span>
+          </el-space>
+        </el-tag>
 
-        <el-button plain @click="sheetVisible = true">
-          <el-icon class="mr-1"><Grid /></el-icon>
-          答题卡
+        <el-button size="small" plain :icon="Printer" :disabled="!store.session" @click="pdfDialogVisible = true">
+          导出 PDF
         </el-button>
 
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">
-          <el-icon class="mr-1"><Check /></el-icon>
+        <el-button
+          type="primary"
+          size="small"
+          :icon="Check"
+          :loading="submitting"
+          :disabled="!store.session"
+          @click="handleSubmit"
+        >
           交卷判分
         </el-button>
-      </div>
+      </el-space>
     </header>
 
-    <!-- Group Stepper Bar -->
-    <div
-      v-if="store.session && store.session.items.length > 1"
-      class="bg-white border-b border-slate-100 px-4 lg:px-8 py-2.5 overflow-x-auto"
-    >
-      <div class="flex items-center gap-2 min-w-max">
-        <button
-          v-for="(it, idx) in store.session.items"
-          :key="it.item_id"
-          type="button"
-          class="px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer border"
-          :class="
-            store.activeItemIndex === idx
-              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-              : it.questions.every((q) => store.answers[q.id]?.trim())
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-indigo-300'
-          "
-          @click="store.activeItemIndex = idx"
-        >
-          {{ idx + 1 }}. {{ GROUP_TYPE_LABELS[it.group_type] }}
-          <span v-if="it.sub_category" class="opacity-75">·{{ it.sub_category }}</span>
-        </button>
-      </div>
-    </div>
+    <CetContextSubBar
+      v-if="store.session"
+      :active-item="activeItem"
+      @jump-question="jumpToQuestion"
+      @jump-element="scrollToElement"
+      @play-listening="handlePlayListeningGroup"
+    />
 
-    <!-- Active Group Workspace -->
-    <main class="flex-1 max-w-7xl w-full mx-auto p-4 lg:p-6">
-      <template v-if="store.currentItem && store.session">
-        <ListeningGroup
-          v-if="store.currentItem.group_type === 'listening'"
-          :item="store.currentItem"
+    <!-- Continuous Scrollable CET Paper + Sticky Quick Group Navigator -->
+    <div
+      v-if="store.session"
+      class="cet-workspace-body"
+      :style="{ paddingRight: paperZoom.workspaceRightPadding }"
+    >
+      <aside class="cet-nav-column no-print">
+        <CetPaperNavigator
+          :items="store.session.items"
+          :exam-type="store.session.exam_type"
+          mode="practice"
+          :active-group-id="activeGroupId"
+          :answers="store.answers"
+          :flagged-ids="store.flaggedIds"
+          @jump-group="jumpToGroup"
+          @jump-question="jumpToQuestion"
+          @jump-part="jumpToPart"
+        />
+      </aside>
+
+      <main class="cet-sheet-column">
+        <CetPaperSheet
+          :title="paperTitle"
+          :exam-type="store.session.exam_type"
+          :time-limit-sec="store.session.time_limit_sec"
+          :items="store.session.items"
+          mode="practice"
+          :session-id="store.session.id"
           :answers="store.answers"
           :flagged-ids="store.flaggedIds"
           :strict-mock="store.session.is_timed && store.session.mode === 'full_paper'"
+          :print-options="printOptions"
+          :active-audio-item-id="audioItem?.item_id ?? null"
+          :active-audio-sec="audioSec"
+          :allow-group-submit="!store.session.is_timed"
+          :submitting-item-id="store.submittingItemId"
           @answer="(qid, val) => store.setAnswer(qid, val)"
           @toggle-flag="(qid) => store.toggleFlag(qid)"
-        />
-        <BankedClozeGroup
-          v-else-if="store.currentItem.group_type === 'banked_cloze'"
-          :item="store.currentItem"
-          :answers="store.answers"
-          @answer="(qid, val) => store.setAnswer(qid, val)"
-        />
-        <LongReadingGroup
-          v-else-if="store.currentItem.group_type === 'long_reading'"
-          :item="store.currentItem"
-          :answers="store.answers"
-          @answer="(qid, val) => store.setAnswer(qid, val)"
-        />
-        <CarefulReadingGroup
-          v-else-if="store.currentItem.group_type === 'careful_reading'"
-          :item="store.currentItem"
-          :answers="store.answers"
-          :flagged-ids="store.flaggedIds"
-          @answer="(qid, val) => store.setAnswer(qid, val)"
-          @toggle-flag="(qid) => store.toggleFlag(qid)"
-        />
-        <SubjectiveGroup
-          v-else
-          :item="store.currentItem"
-          :session-id="store.session.id"
-          :answers="store.answers"
-          @answer="(qid, val) => store.setAnswer(qid, val)"
+          @toggle-bookmark="toggleBookmark"
+          @toggle-wrong-book="toggleWrongBook"
+          @graded="handleGraded"
+          @submit-group="handleSubmitGroup"
+          @active-group-change="(id) => (activeGroupId = id)"
+          @play-audio="handlePlayAudio"
         />
 
-        <!-- Bottom Prev / Next Group Navigation -->
-        <div class="mt-6 flex items-center justify-between pt-4 border-t border-slate-200">
-          <el-button
-            :disabled="store.activeItemIndex === 0"
-            @click="store.activeItemIndex -= 1"
-          >
-            <el-icon class="mr-1"><ArrowLeft /></el-icon>
-            上一题组
-          </el-button>
+        <el-card shadow="never" class="bottom-submit-card no-print">
+          <div class="bottom-submit-row">
+            <el-space direction="vertical" :size="2" alignment="start">
+              <el-text tag="b">已完成整卷浏览与作答？</el-text>
+              <el-text size="small" type="info">
+                当前已作答 {{ store.answeredCount }} / {{ store.totalQuestionSlots }} 题，交卷后立即生成 710 分制估分与解析报告
+              </el-text>
+            </el-space>
+            <el-button type="primary" size="large" :icon="Check" :loading="submitting" @click="handleSubmit">
+              确认交卷并评分
+            </el-button>
+          </div>
+        </el-card>
+      </main>
+    </div>
 
-          <span class="text-xs text-slate-400">
-            第 {{ store.activeItemIndex + 1 }} / {{ store.session.items.length }} 题组
-          </span>
-
-          <el-button
-            v-if="store.activeItemIndex < store.session.items.length - 1"
-            type="primary"
-            plain
-            @click="store.activeItemIndex += 1"
-          >
-            下一题组
-            <el-icon class="ml-1"><ArrowRight /></el-icon>
-          </el-button>
-          <el-button v-else type="primary" :loading="submitting" @click="handleSubmit">
-            完成并交卷
-          </el-button>
-        </div>
-      </template>
-    </main>
-
-    <AnswerSheetDrawer
-      v-if="store.session"
-      v-model:visible="sheetVisible"
-      :items="store.session.items"
-      :answers="store.answers"
-      :flagged-ids="store.flaggedIds"
-      :active-item-index="store.activeItemIndex"
-      @jump="(i) => (store.activeItemIndex = i)"
+    <CetFloatingAudioBar
+      :item="audioItem"
+      :strict-mock="Boolean(store.session?.is_timed && store.session?.mode === 'full_paper')"
+      :request-play="playRequest"
+      @timeupdate="(p) => (audioSec = p.sec)"
     />
+
+    <el-drawer
+      v-if="store.session"
+      v-model="mobileNavVisible"
+      title="快速找题组 / 答题卡"
+      direction="ltr"
+      size="320px"
+      class="no-print"
+    >
+      <CetPaperNavigator
+        :items="store.session.items"
+        :exam-type="store.session.exam_type"
+        mode="practice"
+        :active-group-id="activeGroupId"
+        :answers="store.answers"
+        :flagged-ids="store.flaggedIds"
+        @jump-group="jumpToGroup"
+        @jump-question="jumpToQuestion"
+        @jump-part="jumpToPart"
+      />
+    </el-drawer>
+
+    <PdfExportDialog
+      v-if="store.session"
+      v-model:visible="pdfDialogVisible"
+      v-model:options="printOptions"
+      :paper-title="paperTitle"
+      @confirm="handleExportPdf"
+    />
+
+    <el-backtop :right="24" :bottom="80" class="no-print" />
   </div>
 </template>
+
+<style scoped>
+.cet-workspace-shell {
+  min-height: 100vh;
+  background-color: var(--el-bg-color-page);
+}
+
+.cet-sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  min-height: 48px;
+  background-color: var(--el-bg-color);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  padding: 6px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.header-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.header-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--el-text-color-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 340px;
+}
+
+.timer-tag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+}
+
+.mobile-nav-btn {
+  display: none;
+}
+
+.cet-workspace-body {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 18px 20px 88px;
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.cet-nav-column {
+  width: 270px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 96px;
+}
+
+.cet-sheet-column {
+  flex: 1;
+  min-width: 0;
+}
+
+.bottom-submit-card {
+  max-width: 820px;
+  margin: 20px auto 0;
+}
+
+.bottom-submit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (max-width: 1080px) {
+  .cet-workspace-body {
+    padding-right: 20px !important;
+  }
+
+  .cet-nav-column {
+    display: none;
+  }
+
+  .mobile-nav-btn {
+    display: inline-flex;
+  }
+}
+</style>

@@ -1,6 +1,5 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
-import router from '@/router'
 
 export const TOKEN_KEY = 'yaet_auth_token'
 
@@ -21,15 +20,20 @@ apiClient.interceptors.response.use(
   (response) => response.data.data,
   (error) => {
     const status = error?.response?.status
+    const url: string = error?.config?.url || ''
     const message =
       error?.response?.data?.message || error?.message || '网络请求失败，请检查后端服务是否已启动'
 
     if (status === 401) {
       localStorage.removeItem(TOKEN_KEY)
-      if (router.currentRoute.value.name !== 'login') {
-        router.push({ name: 'login', query: { redirect: router.currentRoute.value.fullPath } })
+      // Silent expiry during initial /auth/me check so guests can keep browsing papers uninterrupted
+      if (url.includes('/auth/me')) {
+        return Promise.reject(error)
       }
+      ElMessage.warning('请先登录账号后再执行做题或评分操作')
+      return Promise.reject(error)
     }
+
     ElMessage.error(message)
     return Promise.reject(error)
   },

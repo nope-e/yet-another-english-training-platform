@@ -1,3 +1,4 @@
+use crate::dto::practice::PracticeSessionItemDto;
 use crate::entities::sea_orm_active_enums::{ExamType, GroupType, PaperType};
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
@@ -74,6 +75,22 @@ pub struct PaperDetailDto {
     pub time_limit_sec: Option<i32>,
     pub metadata: serde_json::Value,
     pub items: Vec<PaperItemDetailDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PaperPreviewDto {
+    pub id: i64,
+    pub paper_type: PaperType,
+    pub exam_type: ExamType,
+    pub title: String,
+    pub year: Option<i16>,
+    pub month: Option<i16>,
+    pub set_number: Option<i16>,
+    pub created_by: Option<i64>,
+    pub is_public: bool,
+    pub time_limit_sec: Option<i32>,
+    pub total_questions: i16,
+    pub items: Vec<PracticeSessionItemDto>,
 }
 
 #[derive(Debug, Deserialize)]

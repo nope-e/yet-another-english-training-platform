@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Document, Lock, Message, User } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -37,7 +38,7 @@ async function handleLogin() {
   try {
     await auth.login(loginForm.value.identifier, loginForm.value.password)
     ElMessage.success('登录成功，开始今日精练吧')
-    const redirect = (route.query.redirect as string) || '/dashboard'
+    const redirect = (route.query.redirect as string) || '/papers'
     router.replace(redirect)
   } finally {
     submitting.value = false
@@ -57,7 +58,8 @@ async function handleRegister() {
       registerForm.value.email || undefined,
     )
     ElMessage.success('注册成功，已自动登录')
-    router.replace('/dashboard')
+    const redirect = (route.query.redirect as string) || '/papers'
+    router.replace(redirect)
   } finally {
     submitting.value = false
   }
@@ -65,132 +67,150 @@ async function handleRegister() {
 </script>
 
 <template>
-  <div class="min-h-screen flex bg-slate-50">
-    <!-- Left Academic Banner -->
-    <div
-      class="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-indigo-700 via-indigo-800 to-slate-900 text-white p-14 flex-col justify-between"
-    >
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center font-bold text-lg">
-          CE
-        </div>
-        <span class="font-semibold tracking-wide text-indigo-100">YAET · CET Practice Platform</span>
-      </div>
-
-      <div class="max-w-lg space-y-6">
-        <h1 class="text-4xl font-bold leading-tight tracking-tight">
-          四六级历年真题<br />整卷 · 分题 · 自主组卷精练
-        </h1>
-        <p class="text-indigo-200 leading-relaxed text-base">
-          内置 2015–2026 年 152 套四六级真题与原声分段听力，支持逐段精听跳转、AB 复读、710
-          分制动态估分、自动错题本与薄弱项追踪。
-        </p>
-        <div class="grid grid-cols-3 gap-4 pt-4">
-          <div class="bg-white/10 rounded-xl p-4 backdrop-blur-sm">
-            <div class="text-2xl font-bold">152</div>
-            <div class="text-xs text-indigo-200 mt-1">历年完整套卷</div>
+  <el-container class="auth-shell">
+    <el-main class="auth-main">
+      <el-card shadow="always" class="auth-card">
+        <template #header>
+          <div class="auth-header">
+            <el-space :size="10">
+              <el-avatar shape="square" :size="36" style="background: var(--el-color-primary); font-weight: 700">
+                CE
+              </el-avatar>
+              <div>
+                <div class="auth-title">YAET · CET-4 / CET-6 精练平台</div>
+                <el-text size="small" type="info">登录后解锁在线作答、710 分制自动评分与错题沉淀</el-text>
+              </div>
+            </el-space>
           </div>
-          <div class="bg-white/10 rounded-xl p-4 backdrop-blur-sm">
-            <div class="text-2xl font-bold">1,598</div>
-            <div class="text-xs text-indigo-200 mt-1">去重独立题组</div>
-          </div>
-          <div class="bg-white/10 rounded-xl p-4 backdrop-blur-sm">
-            <div class="text-2xl font-bold">3 模式</div>
-            <div class="text-xs text-indigo-200 mt-1">整卷/分题/组卷</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="text-xs text-indigo-300/80">
-        Vue 3 + Pinia + Element Plus + Tailwind CSS · Rust Actix-web + SeaORM + PostgreSQL
-      </div>
-    </div>
-
-    <!-- Right Auth Card -->
-    <div class="flex-1 flex items-center justify-center p-6">
-      <div class="w-full max-w-md bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
-        <div class="mb-6">
-          <h2 class="text-2xl font-bold text-slate-900">欢迎使用 YAET</h2>
-          <p class="text-sm text-slate-500 mt-1">登录账号同步你的做题进度、错题本与估分曲线</p>
-        </div>
+        </template>
 
         <el-tabs v-model="activeTab" stretch>
-          <el-tab-pane label="登录" name="login">
-            <el-form class="mt-4 space-y-4" @submit.prevent="handleLogin">
-              <el-form-item>
+          <el-tab-pane label="账号登录" name="login">
+            <el-form label-position="top" @submit.prevent="handleLogin">
+              <el-form-item label="用户名或邮箱">
                 <el-input
                   v-model="loginForm.identifier"
                   size="large"
-                  placeholder="用户名或邮箱"
+                  placeholder="请输入用户名或邮箱"
+                  :prefix-icon="User"
                   clearable
                 />
               </el-form-item>
-              <el-form-item>
+              <el-form-item label="密码">
                 <el-input
                   v-model="loginForm.password"
                   size="large"
                   type="password"
                   show-password
-                  placeholder="密码"
+                  placeholder="请输入密码"
+                  :prefix-icon="Lock"
                 />
               </el-form-item>
-              <el-button
-                type="primary"
-                size="large"
-                class="w-full"
-                native-type="submit"
-                :loading="submitting"
-              >
-                立即登录
-              </el-button>
+              <el-form-item>
+                <el-button
+                  type="primary"
+                  size="large"
+                  style="width: 100%"
+                  native-type="submit"
+                  :loading="submitting"
+                >
+                  立即登录
+                </el-button>
+              </el-form-item>
             </el-form>
 
-            <div class="mt-4 flex items-center justify-between text-xs text-slate-500 bg-slate-50 rounded-lg px-3 py-2.5">
-              <span>演示账号：<code class="font-mono text-slate-700">demo / demo123456</code></span>
-              <el-button type="primary" link size="small" @click="fillDemo">一键填充</el-button>
-            </div>
+            <el-card shadow="never" body-style="padding: 10px 14px">
+              <div style="display: flex; align-items: center; justify-content: space-between">
+                <el-text size="small" type="info">
+                  演示账号：<el-tag size="small" type="info" effect="plain">demo / demo123456</el-tag>
+                </el-text>
+                <el-button type="primary" link size="small" @click="fillDemo">一键填充</el-button>
+              </div>
+            </el-card>
           </el-tab-pane>
 
           <el-tab-pane label="注册新账号" name="register">
-            <el-form class="mt-4 space-y-4" @submit.prevent="handleRegister">
-              <el-form-item>
+            <el-form label-position="top" @submit.prevent="handleRegister">
+              <el-form-item label="用户名">
                 <el-input
                   v-model="registerForm.username"
                   size="large"
                   placeholder="用户名（2–32 位）"
+                  :prefix-icon="User"
                   clearable
                 />
               </el-form-item>
-              <el-form-item>
+              <el-form-item label="邮箱（可选）">
                 <el-input
                   v-model="registerForm.email"
                   size="large"
                   placeholder="邮箱（可选）"
+                  :prefix-icon="Message"
                   clearable
                 />
               </el-form-item>
-              <el-form-item>
+              <el-form-item label="密码">
                 <el-input
                   v-model="registerForm.password"
                   size="large"
                   type="password"
                   show-password
                   placeholder="密码（至少 6 位）"
+                  :prefix-icon="Lock"
                 />
               </el-form-item>
-              <el-button
-                type="primary"
-                size="large"
-                class="w-full"
-                native-type="submit"
-                :loading="submitting"
-              >
-                注册并进入平台
-              </el-button>
+              <el-form-item>
+                <el-button
+                  type="primary"
+                  size="large"
+                  style="width: 100%"
+                  native-type="submit"
+                  :loading="submitting"
+                >
+                  注册并进入平台
+                </el-button>
+              </el-form-item>
             </el-form>
           </el-tab-pane>
         </el-tabs>
-      </div>
-    </div>
-  </div>
+
+        <el-divider>或</el-divider>
+
+        <el-button
+          plain
+          size="large"
+          :icon="Document"
+          style="width: 100%"
+          @click="router.push('/papers')"
+        >
+          以游客身份直接浏览试卷与导出 PDF
+        </el-button>
+      </el-card>
+    </el-main>
+  </el-container>
 </template>
+
+<style scoped>
+.auth-shell {
+  min-height: 100vh;
+  background-color: var(--el-bg-color-page);
+}
+
+.auth-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 460px;
+}
+
+.auth-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--el-text-color-primary);
+}
+</style>

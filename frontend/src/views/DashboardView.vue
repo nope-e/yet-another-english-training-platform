@@ -2,6 +2,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { analyticsApi, sessionsApi } from '@/api'
+import { useAuthStore } from '@/stores/auth'
 import {
   PRACTICE_MODE_LABELS,
   type AnalyticsOverview,
@@ -14,6 +15,8 @@ import ScoreTrendChart from '@/components/charts/ScoreTrendChart.vue'
 import WeaknessChart from '@/components/charts/WeaknessChart.vue'
 
 const router = useRouter()
+const auth = useAuthStore()
+
 const examFilter = ref<ExamType | 'all'>('all')
 const loading = ref(false)
 const overview = ref<AnalyticsOverview | null>(null)
@@ -29,6 +32,7 @@ function formatMinutes(sec: number) {
 }
 
 async function fetchDashboard() {
+  if (!auth.isAuthenticated) return
   loading.value = true
   try {
     const et = examFilter.value === 'all' ? undefined : examFilter.value
@@ -56,16 +60,42 @@ function openSession(s: SessionSummary) {
 }
 
 watch(examFilter, fetchDashboard)
+watch(
+  () => auth.isAuthenticated,
+  (loggedIn) => {
+    if (loggedIn) fetchDashboard()
+  },
+)
 onMounted(fetchDashboard)
 </script>
 
 <template>
-  <div class="space-y-6" v-loading="loading">
+  <el-card v-if="!auth.isAuthenticated" shadow="never">
+    <el-result
+      icon="info"
+      title="登录后开启个人学习数据看板"
+      sub-title="游客可直接前往真题库浏览与导出 CET 试卷；登录账号后即可记录 710 分制估分趋势、各题型薄弱诊断与历史作答。"
+    >
+      <template #extra>
+        <el-space :size="12">
+          <el-button
+            type="primary"
+            @click="auth.openAuthDialog('登录账号查看你的 710 分制估分曲线与薄弱题型分析')"
+          >
+            立即登录 / 注册
+          </el-button>
+          <el-button plain @click="router.push('/papers')">先去浏览真题试卷</el-button>
+        </el-space>
+      </template>
+    </el-result>
+  </el-card>
+
+  <el-space v-else direction="vertical" fill :size="18" style="width: 100%" v-loading="loading">
     <!-- Header -->
-    <div class="flex flex-wrap items-center justify-between gap-4">
+    <div class="page-head">
       <div>
-        <h1 class="text-2xl font-bold text-slate-900">学习数据看板</h1>
-        <p class="text-sm text-slate-500 mt-1">实时追踪你的四六级模考趋势、正确率与薄弱题型</p>
+        <h1 class="page-title">学习数据看板</h1>
+        <el-text type="info">实时追踪你的四六级模考趋势、正确率与薄弱题型</el-text>
       </div>
       <el-segmented
         v-model="examFilter"
@@ -78,111 +108,92 @@ onMounted(fetchDashboard)
     </div>
 
     <!-- Quick Actions -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-      <div
-        class="bg-white rounded-2xl border border-slate-200 p-5 hover:border-indigo-300 hover:shadow-sm transition cursor-pointer"
-        @click="router.push('/papers')"
-      >
-        <div class="text-xs font-semibold uppercase tracking-wider text-indigo-600">Full Paper</div>
-        <div class="text-lg font-bold text-slate-900 mt-1">整卷真题模拟</div>
-        <p class="text-xs text-slate-500 mt-1">152 套 2015–2026 四六级原卷，支持限时与自由练习</p>
-      </div>
-      <div
-        class="bg-white rounded-2xl border border-slate-200 p-5 hover:border-emerald-300 hover:shadow-sm transition cursor-pointer"
-        @click="router.push('/drill')"
-      >
-        <div class="text-xs font-semibold uppercase tracking-wider text-emerald-600">Group Drill</div>
-        <div class="text-lg font-bold text-slate-900 mt-1">分题专项突破</div>
-        <p class="text-xs text-slate-500 mt-1">按题型、听力子分类、年份、未做与错题精准刷题</p>
-      </div>
-      <div
-        class="bg-white rounded-2xl border border-slate-200 p-5 hover:border-amber-300 hover:shadow-sm transition cursor-pointer"
-        @click="router.push('/builder')"
-      >
-        <div class="text-xs font-semibold uppercase tracking-wider text-amber-600">Custom Builder</div>
-        <div class="text-lg font-bold text-slate-900 mt-1">自主组卷工坊</div>
-        <p class="text-xs text-slate-500 mt-1">自由选题排序或按配额一键随机抽取生成专属套卷</p>
-      </div>
-    </div>
+    <el-row :gutter="16">
+      <el-col :xs="24" :md="8">
+        <el-card shadow="hover" class="quick-card" @click="router.push('/papers')">
+          <el-tag size="small" type="primary" effect="plain">Full Paper</el-tag>
+          <div class="quick-title">整卷真题模拟</div>
+          <el-text size="small" type="info">历年四六级原卷，支持仿 CET 浏览、导出 PDF 与限时模考</el-text>
+        </el-card>
+      </el-col>
+      <el-col :xs="24" :md="8">
+        <el-card shadow="hover" class="quick-card" @click="router.push('/drill')">
+          <el-tag size="small" type="success" effect="plain">Group Drill</el-tag>
+          <div class="quick-title">分题专项突破</div>
+          <el-text size="small" type="info">按题型、听力子分类、年份与错题精准刷题</el-text>
+        </el-card>
+      </el-col>
+      <el-col :xs="24" :md="8">
+        <el-card shadow="hover" class="quick-card" @click="router.push('/builder')">
+          <el-tag size="small" type="warning" effect="plain">Custom Builder</el-tag>
+          <div class="quick-title">自主组卷工坊</div>
+          <el-text size="small" type="info">自由选题排序或按配额一键随机生成专属套卷</el-text>
+        </el-card>
+      </el-col>
+    </el-row>
 
-    <!-- KPI Cards -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4" v-if="overview">
-      <div class="bg-white rounded-2xl border border-slate-200 p-5">
-        <div class="text-xs text-slate-500">平均 710 估分</div>
-        <div class="text-3xl font-bold text-indigo-600 mt-2">
-          {{ overview.average_scaled_score ?? '--' }}
-        </div>
-        <div class="text-xs text-slate-400 mt-2">
-          最高分：{{ overview.best_scaled_score ?? '--' }}
-        </div>
-      </div>
-
-      <div class="bg-white rounded-2xl border border-slate-200 p-5">
-        <div class="text-xs text-slate-500">客观题总正确率</div>
-        <div class="text-3xl font-bold text-emerald-600 mt-2">
-          {{ overview.overall_accuracy }}%
-        </div>
-        <div class="text-xs text-slate-400 mt-2">
-          累计作答 {{ overview.total_questions_answered }} 题
-        </div>
-      </div>
-
-      <div class="bg-white rounded-2xl border border-slate-200 p-5">
-        <div class="text-xs text-slate-500">完成练习次数</div>
-        <div class="text-3xl font-bold text-slate-900 mt-2">
-          {{ overview.submitted_sessions }}
-        </div>
-        <div class="text-xs text-slate-400 mt-2">
-          总投入 {{ formatMinutes(overview.total_elapsed_sec) }}
-        </div>
-      </div>
-
-      <div
-        class="bg-white rounded-2xl border border-slate-200 p-5 cursor-pointer hover:border-rose-300 transition"
-        @click="router.push('/review')"
-      >
-        <div class="text-xs text-slate-500">待攻克错题</div>
-        <div class="text-3xl font-bold text-rose-500 mt-2">
-          {{ overview.wrong_book_count }}
-        </div>
-        <div class="text-xs text-slate-400 mt-2">已收藏 {{ overview.bookmarked_count }} 题</div>
-      </div>
-    </div>
+    <!-- KPI Cards using Element Plus Statistic -->
+    <el-row v-if="overview" :gutter="16">
+      <el-col :xs="12" :lg="6">
+        <el-card shadow="never">
+          <el-statistic title="平均 710 估分" :value="overview.average_scaled_score ?? 0" :precision="1" />
+          <el-text size="small" type="info">最高分：{{ overview.best_scaled_score ?? '--' }}</el-text>
+        </el-card>
+      </el-col>
+      <el-col :xs="12" :lg="6">
+        <el-card shadow="never">
+          <el-statistic title="客观题总正确率" :value="overview.overall_accuracy" :precision="1" suffix="%" />
+          <el-text size="small" type="info">累计作答 {{ overview.total_questions_answered }} 题</el-text>
+        </el-card>
+      </el-col>
+      <el-col :xs="12" :lg="6">
+        <el-card shadow="never">
+          <el-statistic title="完成练习次数" :value="overview.submitted_sessions" suffix="次" />
+          <el-text size="small" type="info">总投入 {{ formatMinutes(overview.total_elapsed_sec) }}</el-text>
+        </el-card>
+      </el-col>
+      <el-col :xs="12" :lg="6">
+        <el-card shadow="hover" class="quick-card" @click="router.push('/review')">
+          <el-statistic title="待攻克错题" :value="overview.wrong_book_count" suffix="题" />
+          <el-text size="small" type="info">已收藏 {{ overview.bookmarked_count }} 题</el-text>
+        </el-card>
+      </el-col>
+    </el-row>
 
     <!-- Charts -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <div class="bg-white rounded-2xl border border-slate-200 p-6">
-        <h2 class="text-base font-bold text-slate-900 mb-3">710 分制估分趋势</h2>
-        <ScoreTrendChart v-if="trends.length > 0" :points="trends" />
-        <el-empty v-else description="完成首次交卷后将自动绘制估分曲线" :image-size="80" />
-      </div>
-
-      <div class="bg-white rounded-2xl border border-slate-200 p-6">
-        <h2 class="text-base font-bold text-slate-900 mb-3">各题型正确率诊断（由低到高）</h2>
-        <WeaknessChart v-if="weakness.length > 0" :items="weakness" />
-        <el-empty v-else description="暂无作答统计，去刷一套题看看薄弱项吧" :image-size="80" />
-      </div>
-    </div>
+    <el-row :gutter="16">
+      <el-col :xs="24" :lg="12" style="margin-bottom: 16px">
+        <el-card shadow="never" header="710 分制估分趋势">
+          <ScoreTrendChart v-if="trends.length > 0" :points="trends" />
+          <el-empty v-else description="完成首次交卷后将自动绘制估分曲线" :image-size="80" />
+        </el-card>
+      </el-col>
+      <el-col :xs="24" :lg="12" style="margin-bottom: 16px">
+        <el-card shadow="never" header="各题型正确率诊断（由低到高）">
+          <WeaknessChart v-if="weakness.length > 0" :items="weakness" />
+          <el-empty v-else description="暂无作答统计，去刷一套题看看薄弱项吧" :image-size="80" />
+        </el-card>
+      </el-col>
+    </el-row>
 
     <!-- Recent Sessions -->
-    <div class="bg-white rounded-2xl border border-slate-200 p-6">
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-base font-bold text-slate-900">最近练习记录</h2>
-      </div>
-      <el-table :data="recentSessions" v-if="recentSessions.length > 0" stripe>
+    <el-card shadow="never" header="最近练习记录">
+      <el-table v-if="recentSessions.length > 0" :data="recentSessions" stripe>
         <el-table-column label="练习内容" min-width="240">
           <template #default="{ row }">
-            <div class="font-medium text-slate-800">
+            <div style="font-weight: 600">
               {{ row.paper_title || `分题专项练习 #${row.id}` }}
             </div>
-            <div class="text-xs text-slate-400 mt-0.5">
+            <el-text size="small" type="info">
               {{ new Date(row.started_at).toLocaleString() }}
-            </div>
+            </el-text>
           </template>
         </el-table-column>
         <el-table-column label="模式" width="110">
           <template #default="{ row }">
-            <el-tag size="small" effect="plain">{{ PRACTICE_MODE_LABELS[row.mode as keyof typeof PRACTICE_MODE_LABELS] }}</el-tag>
+            <el-tag size="small" effect="plain">
+              {{ PRACTICE_MODE_LABELS[row.mode as keyof typeof PRACTICE_MODE_LABELS] }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column label="级别" width="90">
@@ -192,13 +203,13 @@ onMounted(fetchDashboard)
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="成绩 / 状态" width="160">
+        <el-table-column label="成绩 / 状态" width="170">
           <template #default="{ row }">
             <template v-if="row.status === 'submitted'">
-              <span class="font-bold text-indigo-600">{{ row.scaled_score ?? '--' }} 分</span>
-              <span class="text-xs text-slate-400 ml-2">
+              <el-text type="primary" tag="b">{{ row.scaled_score ?? '--' }} 分</el-text>
+              <el-text size="small" type="info" style="margin-left: 6px">
                 ({{ row.correct_count }}/{{ row.total_questions }})
-              </span>
+              </el-text>
             </template>
             <el-tag v-else-if="row.status === 'in_progress'" type="success" size="small">进行中</el-tag>
             <el-tag v-else type="info" size="small">已放弃</el-tag>
@@ -227,6 +238,34 @@ onMounted(fetchDashboard)
         </el-table-column>
       </el-table>
       <el-empty v-else description="还没有练习记录，去选择一套真题开始吧" :image-size="72" />
-    </div>
-  </div>
+    </el-card>
+  </el-space>
 </template>
+
+<style scoped>
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.page-title {
+  margin: 0 0 4px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--el-text-color-primary);
+}
+
+.quick-card {
+  cursor: pointer;
+}
+
+.quick-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 8px 0 4px;
+  color: var(--el-text-color-primary);
+}
+</style>

@@ -28,6 +28,17 @@ async fn get_paper(
     Ok(HttpResponse::Ok().json(ApiResponse::ok(data)))
 }
 
+async fn get_paper_preview(
+    state: web::Data<AppState>,
+    user: OptionalAuthUser,
+    path: web::Path<i64>,
+) -> AppResult<HttpResponse> {
+    let uid = user.0.map(|u| u.user_id);
+    let data =
+        paper_service::get_paper_preview(&state.db, &state.config, uid, path.into_inner()).await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(data)))
+}
+
 async fn create_custom_paper(
     state: web::Data<AppState>,
     user: AuthUser,
@@ -80,6 +91,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .route("/custom/generate", web::post().to(generate_custom_paper))
             .route("/custom/{id}", web::put().to(update_custom_paper))
             .route("/custom/{id}", web::delete().to(delete_custom_paper))
+            .route("/{id}/preview", web::get().to(get_paper_preview))
             .route("/{id}", web::get().to(get_paper)),
     );
 }

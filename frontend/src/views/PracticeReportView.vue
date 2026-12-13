@@ -1,28 +1,64 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, Star, StarFilled } from '@element-plus/icons-vue'
+import { ArrowLeft, Menu, Printer } from '@element-plus/icons-vue'
 import { reviewApi, sessionsApi } from '@/api'
 import {
   GROUP_TYPE_LABELS,
   PRACTICE_MODE_LABELS,
   type PracticeQuestion,
+  type PracticeSessionItem,
   type SessionDetail,
 } from '@/types'
-import ListeningGroup from '@/components/practice/ListeningGroup.vue'
-import BankedClozeGroup from '@/components/practice/BankedClozeGroup.vue'
-import LongReadingGroup from '@/components/practice/LongReadingGroup.vue'
-import CarefulReadingGroup from '@/components/practice/CarefulReadingGroup.vue'
-import SubjectiveGroup from '@/components/practice/SubjectiveGroup.vue'
+import {
+  triggerVectorPdfExport,
+  type CetPartKey,
+  type CetPrintOptions,
+} from '@/utils/cetPaper'
+import CetPaperSheet from '@/components/cet/CetPaperSheet.vue'
+import CetPaperNavigator from '@/components/cet/CetPaperNavigator.vue'
+import CetContextSubBar from '@/components/cet/CetContextSubBar.vue'
+import CetFloatingAudioBar from '@/components/cet/CetFloatingAudioBar.vue'
+import PdfExportDialog from '@/components/cet/PdfExportDialog.vue'
+import CetPaperZoomControl from '@/components/cet/CetPaperZoomControl.vue'
+import ThemeToggleButton from '@/components/common/ThemeToggleButton.vue'
+import { usePaperZoomStore } from '@/stores/paperZoom'
 
 const route = useRoute()
 const router = useRouter()
+const paperZoom = usePaperZoomStore()
 const sessionId = computed(() => Number(route.params.sessionId))
 
 const loading = ref(false)
 const session = ref<SessionDetail | null>(null)
-const activeIdx = ref(0)
+const activeGroupId = ref<number | null>(null)
+const mobileNavVisible = ref(false)
+const pdfDialogVisible = ref(false)
+
+const audioItem = ref<PracticeSessionItem | null>(null)
+const audioSec = ref(0)
+const playRequest = ref<{
+  itemId: number
+  start: number
+  end?: number | null
+  nonce: number
+} | null>(null)
+
+const printOptions = ref<CetPrintOptions>({
+  includeAnswerLines: false,
+  includeListeningStems: true,
+  pageBreakByPart: false,
+  includeAnswersInReport: true,
+})
+
+const paperTitle = computed(
+  () => session.value?.paper_title || `练习报告 #${sessionId.value}`,
+)
+
+const activeItem = computed(
+  () => session.value?.items.find((i) => i.item_id === activeGroupId.value) ?? null,
+)
 
 const answersMap = computed(() => {
   const m: Record<number, string> = {}
@@ -35,8 +71,6 @@ const answersMap = computed(() => {
   return m
 })
 
-const currentItem = computed(() => session.value?.items[activeIdx.value] ?? null)
-
 const accuracy = computed(() => {
   if (!session.value || session.value.total_questions <= 0) return 0
   return Math.round((session.value.correct_count / session.value.total_questions) * 1000) / 10
@@ -45,7 +79,10 @@ const accuracy = computed(() => {
 async function fetchReport() {
   loading.value = true
   try {
-    session.value = await sessionsApi.detail(sessionId.value)
+    const data = await sessionsApi.detail(sessionId.value)
+    session.value = data
+    activeGroupId.value = data.items[0]?.item_id ?? null
+    audioItem.value = data.items.find((i) => i.group_type === 'listening' && i.audio_url) ?? null
   } finally {
     loading.value = false
   }
@@ -69,185 +106,364 @@ function handleGraded(updated: SessionDetail) {
   session.value = updated
 }
 
+function scrollToElement(id: string) {
+  const el = document.getElementById(id)
+  el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  mobileNavVisible.value = false
+}
+
+function jumpToGroup(itemId: number) {
+  activeGroupId.value = itemId
+  scrollToElement(`cet-group-${itemId}`)
+}
+
+function jumpToQuestion(questionId: number, itemId: number) {
+  activeGroupId.value = itemId
+  const qEl = document.getElementById(`cet-q-${questionId}`)
+  if (qEl) {
+    qEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  } else {
+    scrollToElement(`cet-group-${itemId}`)
+  }
+  mobileNavVisible.value = false
+}
+
+function jumpToPart(partKey: CetPartKey) {
+  scrollToElement(`cet-part-${partKey}`)
+}
+
+function handlePlayAudio(payload: {
+  item: PracticeSessionItem
+  start: number
+  end?: number | null
+}) {
+  audioItem.value = payload.item
+  playRequest.value = {
+    itemId: payload.item.item_id,
+    start: payload.start,
+    end: payload.end ?? null,
+    nonce: Date.now(),
+  }
+}
+
+function handlePlayListeningGroup(item: PracticeSessionItem) {
+  handlePlayAudio({
+    item,
+    start: item.audio_start_sec ?? 0,
+    end: item.audio_end_sec ?? null,
+  })
+}
+
+async function handleExportPdf() {
+  pdfDialogVisible.value = false
+  await nextTick()
+  setTimeout(() => {
+    triggerVectorPdfExport(`${paperTitle.value}_成绩与解析报告`)
+  }, 180)
+}
+
 onMounted(fetchReport)
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-50" v-loading="loading">
-    <!-- Top Bar -->
-    <header class="sticky top-0 z-20 bg-white border-b border-slate-200 px-6 h-16 flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <el-button text @click="router.push('/dashboard')">
-          <el-icon class="mr-1"><ArrowLeft /></el-icon>
+  <div class="cet-workspace-shell" v-loading="loading">
+    <!-- Sleek 48px Top Sticky Report Header -->
+    <header class="cet-sticky-header no-print">
+      <div class="header-left">
+        <el-button text size="small" :icon="ArrowLeft" @click="router.push('/dashboard')">
           返回看板
         </el-button>
-        <div class="h-5 w-px bg-slate-200" />
-        <span class="font-bold text-slate-900">
-          {{ session?.paper_title || `练习报告 #${sessionId}` }}
-        </span>
+        <el-divider direction="vertical" />
+        <el-button
+          class="mobile-nav-btn"
+          size="small"
+          plain
+          :icon="Menu"
+          @click="mobileNavVisible = true"
+        >
+          题组 / 答题卡
+        </el-button>
+        <div class="header-title-wrap">
+          <span class="header-title">{{ paperTitle }}</span>
+          <template v-if="session">
+            <el-tag size="small" :type="session.exam_type === 'cet4' ? 'primary' : 'warning'">
+              {{ session.exam_type.toUpperCase() }} · {{ PRACTICE_MODE_LABELS[session.mode] }}
+            </el-tag>
+            <el-tag size="small" type="success" effect="light">
+              710 估分：{{ session.scaled_score ?? '--' }} 分
+            </el-tag>
+          </template>
+        </div>
       </div>
-      <div class="flex items-center gap-2">
+
+      <el-space :size="8" wrap>
+        <CetPaperZoomControl />
+        <ThemeToggleButton />
+        <el-button plain size="small" :icon="Printer" :disabled="!session" @click="pdfDialogVisible = true">
+          导出 PDF
+        </el-button>
         <el-button plain size="small" @click="router.push('/review')">查看错题本</el-button>
         <el-button type="primary" size="small" @click="router.push('/papers')">再练一套</el-button>
-      </div>
+      </el-space>
     </header>
 
-    <main v-if="session" class="max-w-7xl mx-auto p-6 space-y-6">
-      <!-- Score Hero Card -->
-      <div class="bg-gradient-to-r from-indigo-600 to-indigo-800 rounded-2xl p-6 text-white grid grid-cols-1 md:grid-cols-4 gap-6 items-center">
-        <div>
-          <div class="text-xs text-indigo-200 uppercase tracking-wider">
-            {{ session.exam_type.toUpperCase() }} · {{ PRACTICE_MODE_LABELS[session.mode] }}
-          </div>
-          <div class="text-5xl font-extrabold mt-2">
-            {{ session.scaled_score ?? '--' }}
-            <span class="text-base font-normal text-indigo-200">/ 710</span>
-          </div>
-          <div class="text-xs text-indigo-200 mt-2">
-            710 分制动态估分（完成写作/翻译自评后将更精准）
-          </div>
-        </div>
+    <CetContextSubBar
+      v-if="session"
+      :active-item="activeItem"
+      @jump-question="jumpToQuestion"
+      @jump-element="scrollToElement"
+      @play-listening="handlePlayListeningGroup"
+    />
 
-        <div class="bg-white/10 rounded-xl p-4">
-          <div class="text-xs text-indigo-200">客观题正确率</div>
-          <div class="text-2xl font-bold mt-1">{{ accuracy }}%</div>
-          <div class="text-xs text-indigo-200 mt-1">
-            对 {{ session.correct_count }} / 共 {{ session.total_questions }} 题
-          </div>
-        </div>
+    <div
+      v-if="session"
+      class="cet-workspace-body"
+      :style="{ paddingRight: paperZoom.workspaceRightPadding }"
+    >
+      <aside class="cet-nav-column no-print">
+        <CetPaperNavigator
+          :items="session.items"
+          :exam-type="session.exam_type"
+          mode="review"
+          :active-group-id="activeGroupId"
+          :answers="answersMap"
+          @jump-group="jumpToGroup"
+          @jump-question="jumpToQuestion"
+          @jump-part="jumpToPart"
+        />
+      </aside>
 
-        <div class="bg-white/10 rounded-xl p-4">
-          <div class="text-xs text-indigo-200">客观题折算得分</div>
-          <div class="text-2xl font-bold mt-1">{{ session.objective_score ?? 0 }}</div>
-          <div class="text-xs text-indigo-200 mt-1">
-            满分 {{ session.section_scores?.objective_max ?? 497 }}
-          </div>
-        </div>
-
-        <div class="bg-white/10 rounded-xl p-4">
-          <div class="text-xs text-indigo-200">本次用时</div>
-          <div class="text-2xl font-bold mt-1">{{ Math.max(1, Math.round(session.elapsed_sec / 60)) }} 分钟</div>
-          <div class="text-xs text-indigo-200 mt-1">
-            交卷时间 {{ session.submitted_at ? new Date(session.submitted_at).toLocaleTimeString() : '-' }}
-          </div>
-        </div>
-      </div>
-
-      <!-- Section Score Breakdown -->
-      <div
-        v-if="session.section_scores?.sections?.length"
-        class="bg-white rounded-2xl border border-slate-200 p-5"
-      >
-        <h2 class="text-base font-bold text-slate-900 mb-3">各板块得分明细</h2>
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          <div
-            v-for="sec in session.section_scores.sections"
-            :key="sec.group_type"
-            class="rounded-xl bg-slate-50 border border-slate-200 p-3.5"
-          >
-            <div class="text-xs font-semibold text-slate-600">
-              {{ GROUP_TYPE_LABELS[sec.group_type] }}
+      <main class="cet-sheet-column">
+        <el-card shadow="never" class="report-summary-card no-print">
+          <template #header>
+            <div class="summary-header">
+              <el-text tag="b" size="large">成绩与 710 分制估分总览</el-text>
+              <el-text size="small" type="info">
+                交卷时间：{{ session.submitted_at ? new Date(session.submitted_at).toLocaleString() : '-' }}
+              </el-text>
             </div>
-            <div class="text-lg font-bold text-slate-900 mt-1">
-              {{ sec.earned_score }}
-              <span class="text-xs font-normal text-slate-400">/ {{ sec.max_score }}</span>
-            </div>
-            <div class="text-xs text-slate-500 mt-0.5">得分率 {{ sec.accuracy }}%</div>
-          </div>
-        </div>
-      </div>
+          </template>
 
-      <!-- Group Review Switcher -->
-      <div class="bg-white rounded-2xl border border-slate-200 p-4 flex items-center gap-2 overflow-x-auto">
-        <button
-          v-for="(it, idx) in session.items"
-          :key="it.item_id"
-          type="button"
-          class="px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer shrink-0"
-          :class="
-            activeIdx === idx
-              ? 'bg-indigo-600 text-white border-indigo-600'
-              : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300'
-          "
-          @click="activeIdx = idx"
-        >
-          {{ idx + 1 }}. {{ GROUP_TYPE_LABELS[it.group_type] }}
-          <span v-if="it.sub_category">·{{ it.sub_category }}</span>
-        </button>
-      </div>
+          <el-row :gutter="16">
+            <el-col :xs="12" :sm="6">
+              <el-statistic title="710 分制估分" :value="session.scaled_score ?? 0" :precision="1" suffix="/ 710" />
+            </el-col>
+            <el-col :xs="12" :sm="6">
+              <el-statistic title="客观题正确率" :value="accuracy" :precision="1" suffix="%" />
+            </el-col>
+            <el-col :xs="12" :sm="6">
+              <el-statistic
+                title="客观题折算分"
+                :value="session.objective_score ?? 0"
+                :precision="1"
+                :suffix="`/ ${session.section_scores?.objective_max ?? 497}`"
+              />
+            </el-col>
+            <el-col :xs="12" :sm="6">
+              <el-statistic
+                title="本次用时"
+                :value="Math.max(1, Math.round(session.elapsed_sec / 60))"
+                suffix="分钟"
+              />
+            </el-col>
+          </el-row>
 
-      <!-- Detailed Interactive Review -->
-      <template v-if="currentItem">
-        <ListeningGroup
-          v-if="currentItem.group_type === 'listening'"
-          :item="currentItem"
-          :answers="answersMap"
-          :review-mode="true"
-        />
-        <BankedClozeGroup
-          v-else-if="currentItem.group_type === 'banked_cloze'"
-          :item="currentItem"
-          :answers="answersMap"
-          :review-mode="true"
-        />
-        <LongReadingGroup
-          v-else-if="currentItem.group_type === 'long_reading'"
-          :item="currentItem"
-          :answers="answersMap"
-          :review-mode="true"
-        />
-        <CarefulReadingGroup
-          v-else-if="currentItem.group_type === 'careful_reading'"
-          :item="currentItem"
-          :answers="answersMap"
-          :review-mode="true"
-        />
-        <SubjectiveGroup
-          v-else
-          :item="currentItem"
+          <el-divider v-if="session.section_scores?.sections?.length" style="margin: 16px 0" />
+
+          <el-row v-if="session.section_scores?.sections?.length" :gutter="10">
+            <el-col
+              v-for="sec in session.section_scores.sections"
+              :key="sec.group_type"
+              :xs="12"
+              :sm="8"
+              :md="4"
+            >
+              <el-card shadow="never" body-style="padding: 10px 12px" class="sec-mini-card">
+                <el-text size="small" type="info">{{ GROUP_TYPE_LABELS[sec.group_type] }}</el-text>
+                <div class="sec-mini-score">
+                  {{ sec.earned_score }} <span class="sec-mini-max">/ {{ sec.max_score }}</span>
+                </div>
+                <el-progress
+                  :percentage="Math.min(100, Math.round(sec.accuracy))"
+                  :stroke-width="5"
+                  :show-text="false"
+                  :status="sec.accuracy >= 70 ? 'success' : sec.accuracy >= 50 ? '' : 'exception'"
+                />
+              </el-card>
+            </el-col>
+          </el-row>
+        </el-card>
+
+        <CetPaperSheet
+          :title="paperTitle"
+          :exam-type="session.exam_type"
+          :time-limit-sec="session.time_limit_sec"
+          :items="session.items"
+          mode="review"
           :session-id="session.id"
           :answers="answersMap"
-          :review-mode="true"
+          :show-listening-stems="true"
+          :print-options="printOptions"
+          :active-audio-item-id="audioItem?.item_id ?? null"
+          :active-audio-sec="audioSec"
+          @toggle-bookmark="toggleBookmark"
+          @toggle-wrong-book="toggleWrongBook"
           @graded="handleGraded"
+          @active-group-change="(id) => (activeGroupId = id)"
+          @play-audio="handlePlayAudio"
         />
+      </main>
+    </div>
 
-        <!-- Quick Bookmark / Wrong Book Controls for current group questions -->
-        <div class="bg-white rounded-2xl border border-slate-200 p-5">
-          <div class="text-sm font-bold text-slate-900 mb-3">本题组收藏与错题本标记</div>
-          <div class="flex flex-wrap gap-2">
-            <div
-              v-for="q in currentItem.questions"
-              :key="q.id"
-              class="flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs"
-              :class="
-                q.is_correct === false
-                  ? 'border-rose-200 bg-rose-50/50'
-                  : 'border-slate-200 bg-slate-50'
-              "
-            >
-              <span class="font-bold text-slate-700">
-                Q{{ q.display_no ?? q.order_in_group }}
-              </span>
-              <el-button size="small" text @click="toggleBookmark(q)">
-                <el-icon :class="q.is_bookmarked ? 'text-amber-500' : 'text-slate-400'">
-                  <StarFilled v-if="q.is_bookmarked" />
-                  <Star v-else />
-                </el-icon>
-                {{ q.is_bookmarked ? '已收藏' : '收藏' }}
-              </el-button>
-              <el-button
-                v-if="q.question_type !== 'subjective'"
-                size="small"
-                text
-                :type="q.is_in_wrong_book ? 'danger' : 'info'"
-                @click="toggleWrongBook(q)"
-              >
-                {{ q.is_in_wrong_book ? '在错题本中' : '加入错题本' }}
-              </el-button>
-            </div>
-          </div>
-        </div>
-      </template>
-    </main>
+    <CetFloatingAudioBar
+      :item="audioItem"
+      :request-play="playRequest"
+      @timeupdate="(p) => (audioSec = p.sec)"
+    />
+
+    <el-drawer
+      v-if="session"
+      v-model="mobileNavVisible"
+      title="快速找题组 / 答题卡"
+      direction="ltr"
+      size="320px"
+      class="no-print"
+    >
+      <CetPaperNavigator
+        :items="session.items"
+        :exam-type="session.exam_type"
+        mode="review"
+        :active-group-id="activeGroupId"
+        :answers="answersMap"
+        @jump-group="jumpToGroup"
+        @jump-question="jumpToQuestion"
+        @jump-part="jumpToPart"
+      />
+    </el-drawer>
+
+    <PdfExportDialog
+      v-if="session"
+      v-model:visible="pdfDialogVisible"
+      v-model:options="printOptions"
+      :paper-title="`${paperTitle}_成绩与解析报告`"
+      :is-report="true"
+      @confirm="handleExportPdf"
+    />
+
+    <el-backtop :right="24" :bottom="80" class="no-print" />
   </div>
 </template>
+
+<style scoped>
+.cet-workspace-shell {
+  min-height: 100vh;
+  background-color: var(--el-bg-color-page);
+}
+
+.cet-sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  min-height: 48px;
+  background-color: var(--el-bg-color);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  padding: 6px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.header-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.header-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--el-text-color-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 340px;
+}
+
+.mobile-nav-btn {
+  display: none;
+}
+
+.cet-workspace-body {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 18px 20px 88px;
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.cet-nav-column {
+  width: 270px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 96px;
+}
+
+.cet-sheet-column {
+  flex: 1;
+  min-width: 0;
+}
+
+.report-summary-card {
+  max-width: 820px;
+  margin: 0 auto 18px;
+}
+
+.summary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sec-mini-card {
+  background-color: var(--el-fill-color-lighter);
+  margin-bottom: 8px;
+}
+
+.sec-mini-score {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--el-text-color-primary);
+  margin: 4px 0 6px;
+}
+
+.sec-mini-max {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--el-text-color-secondary);
+}
+
+@media (max-width: 1080px) {
+  .cet-workspace-body {
+    padding-right: 20px !important;
+  }
+
+  .cet-nav-column {
+    display: none;
+  }
+
+  .mobile-nav-btn {
+    display: inline-flex;
+  }
+}
+</style>

@@ -1,12 +1,20 @@
+use crate::config::AppConfig;
 use crate::dto::common::PageData;
 use crate::dto::paper::{
     AutoGenerateQuota, GenerateCustomPaperRequest, ListPapersQuery, PaperDetailDto,
-    PaperItemDetailDto, PaperSummaryDto, SaveCustomPaperRequest,
+    PaperItemDetailDto, PaperPreviewDto, PaperSummaryDto, SaveCustomPaperRequest,
 };
-use crate::entities::sea_orm_active_enums::{ExamType, GroupType, PaperType, SessionStatus};
-use crate::entities::{paper_items, papers, practice_sessions, question_groups, user_question_stats};
+use crate::dto::practice::{PracticeQuestionDto, PracticeSessionItemDto};
+use crate::entities::sea_orm_active_enums::{
+    ExamType, GroupType, PaperType, QuestionType, SessionItemStatus, SessionStatus,
+};
+use crate::entities::{
+    audio_assets, paper_items, papers, practice_sessions, question_groups, questions,
+    user_question_stats,
+};
 use crate::error::{AppError, AppResult};
 use crate::services::group_service::default_section_key;
+use crate::services::practice_service::sanitize_group_content_for_in_progress;
 use rand::seq::SliceRandom;
 use rust_decimal::prelude::ToPrimitive;
 use sea_orm::sea_query::{extension::postgres::PgExpr, Expr};
@@ -205,6 +213,183 @@ pub async fn get_paper_detail(
         time_limit_sec: paper.time_limit_sec,
         metadata: paper.metadata,
         items,
+    })
+}
+
+pub async fn get_paper_preview(
+    db: &DatabaseConnection,
+    config: &AppConfig,
+    user_id: Option<i64>,
+    paper_id: i64,
+) -> AppResult<PaperPreviewDto> {
+    let paper = papers::Entity::find_by_id(paper_id)
+        .one(db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("试卷不存在".into()))?;
+
+    if !paper.is_public && paper.created_by != user_id {
+        return Err(AppError::Forbidden("无权查看该私有试卷".into()));
+    }
+
+    let pitems = paper_items::Entity::find()
+        .filter(paper_items::Column::PaperId.eq(paper_id))
+        .order_by_asc(paper_items::Column::SortOrder)
+        .all(db)
+        .await?;
+
+    let group_ids: Vec<i64> = pitems.iter().map(|pi| pi.group_id).collect();
+    let groups = if group_ids.is_empty() {
+        vec![]
+    } else {
+        question_groups::Entity::find()
+            .filter(question_groups::Column::Id.is_in(group_ids.clone()))
+            .all(db)
+            .await?
+    };
+    let group_map: HashMap<i64, question_groups::Model> =
+        groups.into_iter().map(|g| (g.id, g)).collect();
+
+    let audio_ids: Vec<i64> = group_map.values().filter_map(|g| g.audio_asset_id).collect();
+    let mut audio_map: HashMap<i64, audio_assets::Model> = HashMap::new();
+    if !audio_ids.is_empty() {
+        for a in audio_assets::Entity::find()
+            .filter(audio_assets::Column::Id.is_in(audio_ids))
+            .all(db)
+            .await?
+        {
+            audio_map.insert(a.id, a);
+        }
+    }
+
+    let all_questions = if group_ids.is_empty() {
+        vec![]
+    } else {
+        questions::Entity::find()
+            .filter(questions::Column::GroupId.is_in(group_ids))
+            .order_by_asc(questions::Column::OrderInGroup)
+            .all(db)
+            .await?
+    };
+    let mut questions_by_group: HashMap<i64, Vec<questions::Model>> = HashMap::new();
+    let mut total_obj: i16 = 0;
+    for q in all_questions {
+        if q.question_type != QuestionType::Subjective {
+            total_obj += 1;
+        }
+        questions_by_group.entry(q.group_id).or_default().push(q);
+    }
+
+    let mut next_dynamic_no: i16 = 1;
+    let mut items_dto = Vec::with_capacity(pitems.len());
+
+    for pi in pitems {
+        let Some(g) = group_map.get(&pi.group_id) else {
+            continue;
+        };
+        let is_subjective = matches!(g.group_type, GroupType::Writing | GroupType::Translation);
+        let group_start_no = if is_subjective {
+            None
+        } else if let Some(sn) = pi.start_no {
+            Some(sn)
+        } else {
+            let cur = next_dynamic_no;
+            next_dynamic_no += g.question_count;
+            Some(cur)
+        };
+
+        let q_models = questions_by_group.remove(&g.id).unwrap_or_default();
+        let q_dtos: Vec<PracticeQuestionDto> = q_models
+            .into_iter()
+            .map(|q| {
+                let display_no = if q.question_type == QuestionType::Subjective {
+                    None
+                } else {
+                    group_start_no
+                        .map(|sn| sn + q.order_in_group - 1)
+                        .or(q.default_no)
+                };
+
+                PracticeQuestionDto {
+                    id: q.id,
+                    group_id: q.group_id,
+                    order_in_group: q.order_in_group,
+                    display_no,
+                    default_no: q.default_no,
+                    question_type: q.question_type,
+                    stem: q.stem,
+                    options: q.options,
+                    audio_start_sec: q.audio_start_sec,
+                    audio_end_sec: q.audio_end_sec,
+                    weight: q.weight.to_f64().unwrap_or(1.0),
+                    user_answer_id: None,
+                    user_answer: None,
+                    correct_answer: None,
+                    reference_answer: None,
+                    explanation: None,
+                    is_correct: None,
+                    score: None,
+                    ai_feedback: None,
+                    is_in_wrong_book: false,
+                    is_bookmarked: false,
+                    user_note: None,
+                }
+            })
+            .collect();
+
+        let (audio_url, audio_duration_sec) =
+            match g.audio_asset_id.and_then(|aid| audio_map.get(&aid)) {
+                Some(asset) => (
+                    Some(config.build_audio_url(asset.id, &asset.storage_path)),
+                    Some(asset.duration_sec),
+                ),
+                None => (None, None),
+            };
+
+        let content = sanitize_group_content_for_in_progress(g.group_type, &g.content);
+
+        items_dto.push(PracticeSessionItemDto {
+            item_id: pi.id,
+            group_id: g.id,
+            section_key: if pi.section_key.trim().is_empty() {
+                default_section_key(g.group_type, g.sub_category.as_deref(), g.exam_type)
+            } else {
+                pi.section_key
+            },
+            sort_order: pi.sort_order,
+            start_no: group_start_no,
+            elapsed_sec: 0,
+            status: SessionItemStatus::Pending,
+            exam_type: g.exam_type,
+            group_type: g.group_type,
+            sub_category: g.sub_category.clone(),
+            directions: g.directions.clone(),
+            intro: g.intro.clone(),
+            title: g.title.clone(),
+            content,
+            audio_asset_id: g.audio_asset_id,
+            audio_url,
+            audio_duration_sec,
+            audio_start_sec: g.audio_start_sec,
+            audio_end_sec: g.audio_end_sec,
+            source_year: g.source_year,
+            source_month: g.source_month,
+            questions: q_dtos,
+        });
+    }
+
+    Ok(PaperPreviewDto {
+        id: paper.id,
+        paper_type: paper.paper_type,
+        exam_type: paper.exam_type,
+        title: paper.title,
+        year: paper.year,
+        month: paper.month,
+        set_number: paper.set_number,
+        created_by: paper.created_by,
+        is_public: paper.is_public,
+        time_limit_sec: paper.time_limit_sec,
+        total_questions: total_obj,
+        items: items_dto,
     })
 }
 

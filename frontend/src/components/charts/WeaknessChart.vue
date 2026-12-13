@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts'
+import { useThemeStore } from '@/stores/theme'
 import { GROUP_TYPE_LABELS, type WeaknessItem } from '@/types'
 
 const props = defineProps<{
   items: WeaknessItem[]
 }>()
 
+const theme = useThemeStore()
 const chartRef = ref<HTMLDivElement | null>(null)
 let instance: echarts.ECharts | null = null
 
@@ -20,11 +22,18 @@ function render() {
     return i.sub_category ? `${base}·${i.sub_category}` : base
   })
   const values = props.items.map((i) => i.accuracy)
+  const axisColor = theme.isDark ? '#4b5563' : '#cbd5e1'
+  const labelColor = theme.isDark ? '#d1d5db' : '#334155'
+  const mutedColor = theme.isDark ? '#9ca3af' : '#64748b'
+  const splitColor = theme.isDark ? '#272b36' : '#f1f5f9'
 
   instance.setOption({
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
+      backgroundColor: theme.isDark ? '#1f2937' : '#ffffff',
+      borderColor: theme.isDark ? '#374151' : '#e5e7eb',
+      textStyle: { color: theme.isDark ? '#f3f4f6' : '#111827' },
       formatter: (params: any) => {
         const idx = params[0]?.dataIndex ?? 0
         const item = props.items[idx]
@@ -41,14 +50,14 @@ function render() {
       type: 'value',
       min: 0,
       max: 100,
-      axisLabel: { formatter: '{value}%', color: '#64748b' },
-      splitLine: { lineStyle: { color: '#f1f5f9' } },
+      axisLabel: { formatter: '{value}%', color: mutedColor },
+      splitLine: { lineStyle: { color: splitColor } },
     },
     yAxis: {
       type: 'category',
       data: labels,
-      axisLabel: { color: '#334155', fontSize: 12 },
-      axisLine: { lineStyle: { color: '#cbd5e1' } },
+      axisLabel: { color: labelColor, fontSize: 12 },
+      axisLine: { lineStyle: { color: axisColor } },
     },
     series: [
       {
@@ -65,7 +74,7 @@ function render() {
           show: true,
           position: 'right',
           formatter: '{c}%',
-          color: '#475569',
+          color: labelColor,
           fontSize: 11,
         },
       },
@@ -82,7 +91,7 @@ onMounted(() => {
   window.addEventListener('resize', handleResize)
 })
 
-watch(() => props.items, render, { deep: true })
+watch([() => props.items, () => theme.isDark], render, { deep: true })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)

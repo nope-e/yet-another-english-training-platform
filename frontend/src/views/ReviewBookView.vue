@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Star, StarFilled, VideoPlay } from '@element-plus/icons-vue'
 import { reviewApi } from '@/api'
+import { useAuthStore } from '@/stores/auth'
 import {
   GROUP_TYPE_LABELS,
   type ExamType,
@@ -12,6 +13,8 @@ import {
 } from '@/types'
 
 const router = useRouter()
+const auth = useAuthStore()
+
 const activeTab = ref<'wrong' | 'bookmarked'>('wrong')
 const examType = ref<ExamType | ''>('')
 const groupType = ref<GroupType | ''>('')
@@ -21,11 +24,10 @@ const total = ref(0)
 const loading = ref(false)
 const drilling = ref(false)
 const items = ref<ReviewQuestion[]>([])
-
-// Local draft notes keyed by question_id
 const noteDrafts = ref<Record<number, string>>({})
 
 async function fetchList() {
+  if (!auth.isAuthenticated) return
   loading.value = true
   try {
     const res = await reviewApi.list({
@@ -87,31 +89,58 @@ watch([activeTab, examType, groupType], () => {
   fetchList()
 })
 
+watch(
+  () => auth.isAuthenticated,
+  (loggedIn) => {
+    if (loggedIn) fetchList()
+  },
+)
+
 onMounted(fetchList)
 </script>
 
 <template>
-  <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
+  <el-card v-if="!auth.isAuthenticated" shadow="never">
+    <el-result
+      icon="info"
+      title="登录后解锁个人错题本与收藏夹"
+      sub-title="完成交卷评分后，答错题目会自动归集到错题本，并支持记录笔记与一键重练。"
+    >
+      <template #extra>
+        <el-space :size="12">
+          <el-button
+            type="primary"
+            @click="auth.openAuthDialog('登录账号管理个人错题本与收藏夹')"
+          >
+            立即登录 / 注册
+          </el-button>
+          <el-button plain @click="router.push('/papers')">去浏览真题试卷</el-button>
+        </el-space>
+      </template>
+    </el-result>
+  </el-card>
+
+  <el-space v-else direction="vertical" fill :size="18" style="width: 100%">
+    <div class="page-head">
       <div>
-        <h1 class="text-2xl font-bold text-slate-900">错题本与收藏夹</h1>
-        <p class="text-sm text-slate-500 mt-1">
-          交卷答错的客观题会自动沉淀至错题本，支持记录个人复盘笔记与一键错题重练
-        </p>
+        <h1 class="page-title">错题本与收藏夹</h1>
+        <el-text type="info">
+          交卷答错的客观题会自动沉淀至错题本，支持记录复盘笔记与一键错题重练
+        </el-text>
       </div>
       <el-button
         v-if="activeTab === 'wrong'"
         type="primary"
+        :icon="VideoPlay"
         :loading="drilling"
         @click="startWrongDrill()"
       >
-        <el-icon class="mr-1"><VideoPlay /></el-icon>
         错题一键重练（抽取 5 组）
       </el-button>
     </div>
 
-    <div class="bg-white rounded-2xl border border-slate-200 p-5">
-      <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4 mb-4">
+    <el-card shadow="never">
+      <div class="review-toolbar">
         <el-segmented
           v-model="activeTab"
           :options="[
@@ -119,13 +148,12 @@ onMounted(fetchList)
             { label: '我的收藏', value: 'bookmarked' },
           ]"
         />
-
-        <div class="flex items-center gap-3">
-          <el-select v-model="examType" clearable placeholder="全部级别" class="w-32">
+        <el-space :size="10">
+          <el-select v-model="examType" clearable placeholder="全部级别" style="width: 120px">
             <el-option label="CET-4" value="cet4" />
             <el-option label="CET-6" value="cet6" />
           </el-select>
-          <el-select v-model="groupType" clearable placeholder="全部题型" class="w-36">
+          <el-select v-model="groupType" clearable placeholder="全部题型" style="width: 140px">
             <el-option
               v-for="(label, key) in GROUP_TYPE_LABELS"
               :key="key"
@@ -133,99 +161,169 @@ onMounted(fetchList)
               :value="key"
             />
           </el-select>
-        </div>
+        </el-space>
       </div>
 
-      <div v-loading="loading" class="space-y-4 min-h-48">
-        <div
-          v-for="q in items"
-          :key="q.question_id"
-          class="border border-slate-200 rounded-xl p-5 space-y-3"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <el-tag size="small" :type="q.exam_type === 'cet4' ? 'primary' : 'warning'">
-                {{ q.exam_type.toUpperCase() }}
-              </el-tag>
-              <el-tag size="small" effect="plain">{{ GROUP_TYPE_LABELS[q.group_type] }}</el-tag>
-              <span class="text-xs text-slate-400">
-                {{ q.source_year }}年{{ q.source_month }}月 · 原卷第 {{ q.default_no ?? '-' }} 题
-              </span>
-              <el-tag size="small" type="danger" effect="light">
-                错 {{ q.wrong_count }} / 练 {{ q.attempt_count }} 次
-              </el-tag>
-            </div>
+      <el-divider style="margin: 14px 0" />
 
-            <div class="flex items-center gap-2">
-              <el-button size="small" plain @click="startWrongDrill([q.group_id])">重练本题组</el-button>
-              <el-button size="small" circle @click="toggleBookmark(q)">
-                <el-icon :class="q.is_bookmarked ? 'text-amber-500' : 'text-slate-400'">
-                  <StarFilled v-if="q.is_bookmarked" />
-                  <Star v-else />
-                </el-icon>
-              </el-button>
-              <el-button
-                v-if="q.is_in_wrong_book"
-                size="small"
-                type="success"
-                plain
-                @click="removeFromWrongBook(q)"
+      <div v-loading="loading" style="min-height: 200px">
+        <el-space direction="vertical" fill :size="14" style="width: 100%">
+          <el-card
+            v-for="q in items"
+            :key="q.question_id"
+            shadow="never"
+          >
+            <template #header>
+              <div class="q-card-head">
+                <el-space wrap :size="8">
+                  <el-tag size="small" :type="q.exam_type === 'cet4' ? 'primary' : 'warning'">
+                    {{ q.exam_type.toUpperCase() }}
+                  </el-tag>
+                  <el-tag size="small" effect="plain">{{ GROUP_TYPE_LABELS[q.group_type] }}</el-tag>
+                  <el-text size="small" type="info">
+                    {{ q.source_year }}年{{ q.source_month }}月 · 原卷第 {{ q.default_no ?? '-' }} 题
+                  </el-text>
+                  <el-tag size="small" type="danger" effect="light">
+                    错 {{ q.wrong_count }} / 练 {{ q.attempt_count }} 次
+                  </el-tag>
+                </el-space>
+
+                <el-space :size="8">
+                  <el-button size="small" plain @click="startWrongDrill([q.group_id])">重练本题组</el-button>
+                  <el-button
+                    size="small"
+                    circle
+                    :type="q.is_bookmarked ? 'warning' : 'default'"
+                    plain
+                    @click="toggleBookmark(q)"
+                  >
+                    <el-icon>
+                      <StarFilled v-if="q.is_bookmarked" />
+                      <Star v-else />
+                    </el-icon>
+                  </el-button>
+                  <el-button
+                    v-if="q.is_in_wrong_book"
+                    size="small"
+                    type="success"
+                    plain
+                    @click="removeFromWrongBook(q)"
+                  >
+                    标记已掌握
+                  </el-button>
+                </el-space>
+              </div>
+            </template>
+
+            <div class="exam-serif q-stem">{{ q.stem }}</div>
+
+            <el-row v-if="q.options && q.options.length > 0" :gutter="8" style="margin: 10px 0">
+              <el-col
+                v-for="opt in q.options"
+                :key="opt.label"
+                :xs="24"
+                :md="12"
+                style="margin-bottom: 6px"
               >
-                标记已掌握
-              </el-button>
+                <el-tag
+                  :type="opt.label === q.correct_answer ? 'success' : 'info'"
+                  :effect="opt.label === q.correct_answer ? 'light' : 'plain'"
+                  class="opt-tag exam-serif"
+                >
+                  <b>{{ opt.label }})</b> {{ opt.text }}
+                </el-tag>
+              </el-col>
+            </el-row>
+
+            <el-text size="small" type="success" tag="b">
+              正确答案：{{ q.correct_answer || '主观题' }}
+            </el-text>
+
+            <el-divider style="margin: 12px 0" />
+
+            <div class="note-row">
+              <el-input
+                v-model="noteDrafts[q.question_id]"
+                type="textarea"
+                :rows="2"
+                placeholder="记录你的错因、同义替换或生词笔记..."
+              />
+              <el-button size="small" type="primary" plain @click="saveNote(q)">保存笔记</el-button>
             </div>
-          </div>
+          </el-card>
 
-          <div class="text-sm font-medium text-slate-900 exam-serif leading-relaxed">
-            {{ q.stem }}
-          </div>
-
-          <div v-if="q.options && q.options.length > 0" class="grid grid-cols-1 md:grid-cols-2 gap-2">
-            <div
-              v-for="opt in q.options"
-              :key="opt.label"
-              class="text-xs px-3 py-2 rounded-lg border"
-              :class="
-                opt.label === q.correct_answer
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-medium'
-                  : 'bg-slate-50 border-slate-200 text-slate-600'
-              "
-            >
-              <span class="font-bold mr-1.5">{{ opt.label }})</span>{{ opt.text }}
-            </div>
-          </div>
-
-          <div class="text-xs text-emerald-700 font-semibold">
-            正确答案：{{ q.correct_answer || '主观题' }}
-          </div>
-
-          <div class="flex items-start gap-2 pt-2 border-t border-slate-100">
-            <el-input
-              v-model="noteDrafts[q.question_id]"
-              type="textarea"
-              :rows="2"
-              placeholder="记录你的错因、同义替换或生词笔记..."
-            />
-            <el-button size="small" type="primary" plain @click="saveNote(q)">保存笔记</el-button>
-          </div>
-        </div>
-
-        <el-empty
-          v-if="!loading && items.length === 0"
-          :description="activeTab === 'wrong' ? '错题本空空如也，继续保持！' : '还没有收藏的题目'"
-        />
+          <el-empty
+            v-if="!loading && items.length === 0"
+            :description="activeTab === 'wrong' ? '错题本空空如也，继续保持！' : '还没有收藏的题目'"
+          />
+        </el-space>
       </div>
 
-      <div class="flex justify-center pt-4" v-if="total > pageSize">
+      <div v-if="total > pageSize" style="display: flex; justify-content: center; margin-top: 16px">
         <el-pagination
           v-model:current-page="page"
           :page-size="pageSize"
           :total="total"
           background
-          layout="prev, pager, next"
+          layout="prev, pager, next, total"
           @current-change="fetchList"
         />
       </div>
-    </div>
-  </div>
+    </el-card>
+  </el-space>
 </template>
+
+<style scoped>
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.page-title {
+  margin: 0 0 4px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--el-text-color-primary);
+}
+
+.review-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.q-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.q-stem {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.65;
+  color: var(--el-text-color-primary);
+}
+
+.opt-tag {
+  width: 100%;
+  height: auto;
+  white-space: normal;
+  justify-content: flex-start;
+  padding: 6px 10px;
+  line-height: 1.5;
+}
+
+.note-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+</style>

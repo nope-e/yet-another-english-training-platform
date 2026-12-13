@@ -9,30 +9,102 @@
   --el-color-primary-light-9: #eef1fd;
   --el-color-primary-dark-2: #2f49b5;
   --el-border-radius-base: 8px;
+
+  /* Authentic CET Paper Surface Tokens (Light) */
+  --cet-paper-bg: #ffffff;
+  --cet-paper-border: #e4e7ed;
+  --cet-paper-ink: #111111;
+  --cet-paper-ink-soft: #1f2329;
+  --cet-paper-muted: #555555;
+  --cet-paper-rule: #222222;
+  --cet-paper-divider: #d5d5d0;
+  --cet-wb-bg: #ffffff;
+}
+
+html.dark {
+  --el-color-primary: #6c83e6;
+  --el-color-primary-light-3: #526ad4;
+  --el-color-primary-light-5: #3d52ad;
+  --el-color-primary-light-7: #2c3a7a;
+  --el-color-primary-light-8: #242f61;
+  --el-color-primary-light-9: #1c2447;
+  --el-color-primary-dark-2: #8ea0f0;
+
+  /* Comfortable Eye-Care CET Paper Surface Tokens (Dark) */
+  --cet-paper-bg: #181a20;
+  --cet-paper-border: #2e323c;
+  --cet-paper-ink: #e5e7eb;
+  --cet-paper-ink-soft: #d1d5db;
+  --cet-paper-muted: #9ca3af;
+  --cet-paper-rule: #6b7280;
+  --cet-paper-divider: #2e323c;
+  --cet-wb-bg: #1e2128;
 }
 
 html,
 body,
 #app {
-  height: 100%;
+  min-height: 100%;
   margin: 0;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Microsoft YaHei', sans-serif;
+  background-color: var(--el-bg-color-page);
 }
 
 .exam-serif {
-  font-family: Georgia, 'Times New Roman', 'Noto Serif SC', serif;
+  font-family: 'Times New Roman', Georgia, 'SimSun', 'Songti SC', 'Noto Serif SC', serif;
 }
 
-/* Custom sleek scrollbars for reading split-panes */
-.reading-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Authentic A4 CET Vector PDF Print Rules */
+@page {
+  size: A4 portrait;
+  margin: 15mm 16mm 16mm 16mm;
 }
-.reading-scroll::-webkit-scrollbar-thumb {
-  background-color: #cbd5e1;
-  border-radius: 9999px;
-}
-.reading-scroll::-webkit-scrollbar-track {
-  background-color: transparent;
+
+@media print {
+  :root,
+  html.dark {
+    --cet-paper-bg: #ffffff;
+    --cet-paper-border: #e4e7ed;
+    --cet-paper-ink: #111111;
+    --cet-paper-ink-soft: #111111;
+    --cet-paper-muted: #444444;
+    --cet-paper-rule: #111111;
+    --cet-paper-divider: #cccccc;
+    --cet-wb-bg: #ffffff;
+  }
+
+  html,
+  body,
+  #app {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print,
+  .el-overlay,
+  .el-dialog,
+  .el-drawer,
+  .el-backtop,
+  .el-message,
+  .el-message-box {
+    display: none !important;
+  }
+
+  .cet-workspace-shell,
+  .cet-workspace-body,
+  .cet-sheet-column {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
 }

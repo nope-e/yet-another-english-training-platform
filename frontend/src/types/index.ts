@@ -82,6 +82,21 @@ export interface PaperDetail {
   items: PaperItemDetail[]
 }
 
+export interface PaperPreview {
+  id: number
+  paper_type: PaperType
+  exam_type: ExamType
+  title: string
+  year: number | null
+  month: number | null
+  set_number: number | null
+  created_by: number | null
+  is_public: boolean
+  time_limit_sec: number | null
+  total_questions: number
+  items: PracticeSessionItem[]
+}
+
 export interface GroupListItem {
   id: number
   exam_type: ExamType

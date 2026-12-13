@@ -3,7 +3,7 @@ use crate::dto::common::PageData;
 use crate::dto::practice::{
     CreateSessionRequest, ListSessionsQuery, PracticeQuestionDto, PracticeSessionItemDto,
     SaveAnswersRequest, SelfGradeRequest, SessionDetailDto, SessionSummaryDto,
-    SubmitSessionRequest,
+    SubmitItemRequest, SubmitSessionRequest,
 };
 use crate::entities::sea_orm_active_enums::{
     ExamType, GroupType, PracticeMode, QuestionType, SessionItemStatus, SessionStatus,
@@ -25,7 +25,7 @@ use sea_orm::{
 };
 use std::collections::{HashMap, HashSet};
 
-fn sanitize_group_content_for_in_progress(
+pub(crate) fn sanitize_group_content_for_in_progress(
     group_type: GroupType,
     raw: &serde_json::Value,
 ) -> serde_json::Value {
@@ -340,7 +340,7 @@ pub async fn get_session_detail(
         }
     }
 
-    let reveal_answers = session.status == SessionStatus::Submitted;
+    let session_submitted = session.status == SessionStatus::Submitted;
     let mut next_dynamic_no: i16 = 1;
     let mut items_dto = Vec::with_capacity(session_items.len());
 
@@ -348,6 +348,7 @@ pub async fn get_session_detail(
         let Some(g) = group_map.get(&si.group_id) else {
             continue;
         };
+        let reveal_answers = session_submitted || si.status == SessionItemStatus::Completed;
         let is_subjective = matches!(g.group_type, GroupType::Writing | GroupType::Translation);
         let group_start_no = if is_subjective {
             None
@@ -656,6 +657,11 @@ pub async fn submit_session(
         saved_answers.into_iter().map(|a| (a.question_id, a)).collect();
 
     let mut score_inputs = Vec::with_capacity(all_questions.len());
+    let already_completed_groups: HashSet<i64> = items
+        .iter()
+        .filter(|i| i.status == SessionItemStatus::Completed)
+        .map(|i| i.group_id)
+        .collect();
 
     for q in &all_questions {
         let Some(g) = group_map.get(&q.group_id) else {
@@ -728,35 +734,37 @@ pub async fn submit_session(
             .await?;
         }
 
-        // Upsert user_question_stats: wrong answers automatically enter wrong book!
-        let existing_stat = user_question_stats::Entity::find_by_id((user_id, q.id))
-            .one(&txn)
-            .await?;
-        if let Some(st) = existing_stat {
-            let mut am: user_question_stats::ActiveModel = st.clone().into();
-            am.attempt_count = Set(st.attempt_count + 1);
-            if !is_correct {
-                am.wrong_count = Set(st.wrong_count + 1);
-                am.is_in_wrong_book = Set(true);
+        // Upsert user_question_stats only if not already graded via per-group submit
+        if !already_completed_groups.contains(&q.group_id) {
+            let existing_stat = user_question_stats::Entity::find_by_id((user_id, q.id))
+                .one(&txn)
+                .await?;
+            if let Some(st) = existing_stat {
+                let mut am: user_question_stats::ActiveModel = st.clone().into();
+                am.attempt_count = Set(st.attempt_count + 1);
+                if !is_correct {
+                    am.wrong_count = Set(st.wrong_count + 1);
+                    am.is_in_wrong_book = Set(true);
+                }
+                am.last_is_correct = Set(Some(is_correct));
+                am.last_answered_at = Set(Some(now));
+                am.update(&txn).await?;
+            } else {
+                user_question_stats::ActiveModel {
+                    user_id: Set(user_id),
+                    question_id: Set(q.id),
+                    group_id: Set(q.group_id),
+                    attempt_count: Set(1),
+                    wrong_count: Set(if is_correct { 0 } else { 1 }),
+                    last_is_correct: Set(Some(is_correct)),
+                    last_answered_at: Set(Some(now)),
+                    is_in_wrong_book: Set(!is_correct),
+                    is_bookmarked: Set(false),
+                    ..Default::default()
+                }
+                .insert(&txn)
+                .await?;
             }
-            am.last_is_correct = Set(Some(is_correct));
-            am.last_answered_at = Set(Some(now));
-            am.update(&txn).await?;
-        } else {
-            user_question_stats::ActiveModel {
-                user_id: Set(user_id),
-                question_id: Set(q.id),
-                group_id: Set(q.group_id),
-                attempt_count: Set(1),
-                wrong_count: Set(if is_correct { 0 } else { 1 }),
-                last_is_correct: Set(Some(is_correct)),
-                last_answered_at: Set(Some(now)),
-                is_in_wrong_book: Set(!is_correct),
-                is_bookmarked: Set(false),
-                ..Default::default()
-            }
-            .insert(&txn)
-            .await?;
         }
 
         score_inputs.push(QuestionScoreInput {
@@ -793,6 +801,245 @@ pub async fn submit_session(
     get_session_detail(db, config, user_id, session_id).await
 }
 
+pub async fn submit_session_item(
+    db: &DatabaseConnection,
+    config: &AppConfig,
+    user_id: i64,
+    session_id: i64,
+    item_id: i64,
+    req: SubmitItemRequest,
+) -> AppResult<SessionDetailDto> {
+    let session = practice_sessions::Entity::find_by_id(session_id)
+        .one(db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("练习会话不存在".into()))?;
+    if session.user_id != user_id {
+        return Err(AppError::Forbidden("无权提交他人的练习记录".into()));
+    }
+    if session.status != SessionStatus::InProgress {
+        return Err(AppError::BadRequest("该练习已提交或已放弃".into()));
+    }
+    if session.is_timed {
+        return Err(AppError::BadRequest("限时模考模式仅支持整卷统一交卷判分".into()));
+    }
+
+    let target_item = practice_session_items::Entity::find_by_id(item_id)
+        .one(db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("题组记录不存在".into()))?;
+    if target_item.session_id != session_id {
+        return Err(AppError::Forbidden("该题组不属于当前练习会话".into()));
+    }
+    if target_item.status == SessionItemStatus::Completed {
+        return get_session_detail(db, config, user_id, session_id).await;
+    }
+
+    let group = question_groups::Entity::find_by_id(target_item.group_id)
+        .one(db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("题组不存在".into()))?;
+
+    let group_questions = questions::Entity::find()
+        .filter(questions::Column::GroupId.eq(group.id))
+        .all(db)
+        .await?;
+    let group_q_ids: HashSet<i64> = group_questions.iter().map(|q| q.id).collect();
+
+    let txn = db.begin().await?;
+    let now = Utc::now().fixed_offset();
+
+    for entry in req.answers {
+        if !group_q_ids.contains(&entry.question_id) {
+            continue;
+        }
+        let model = user_answers::ActiveModel {
+            session_id: Set(session_id),
+            user_id: Set(user_id),
+            group_id: Set(group.id),
+            question_id: Set(entry.question_id),
+            answer_text: Set(entry.answer_text),
+            answered_at: Set(now),
+            ..Default::default()
+        };
+        user_answers::Entity::insert(model)
+            .on_conflict(
+                OnConflict::columns([
+                    user_answers::Column::SessionId,
+                    user_answers::Column::QuestionId,
+                ])
+                .update_columns([
+                    user_answers::Column::AnswerText,
+                    user_answers::Column::AnsweredAt,
+                ])
+                .to_owned(),
+            )
+            .exec(&txn)
+            .await?;
+    }
+
+    let saved_answers = user_answers::Entity::find()
+        .filter(user_answers::Column::SessionId.eq(session_id))
+        .filter(user_answers::Column::GroupId.eq(group.id))
+        .all(&txn)
+        .await?;
+    let ans_map: HashMap<i64, user_answers::Model> =
+        saved_answers.into_iter().map(|a| (a.question_id, a)).collect();
+
+    for q in &group_questions {
+        let ans_opt = ans_map.get(&q.id);
+        if q.question_type == QuestionType::Subjective {
+            if ans_opt.is_none() {
+                user_answers::ActiveModel {
+                    session_id: Set(session_id),
+                    user_id: Set(user_id),
+                    group_id: Set(q.group_id),
+                    question_id: Set(q.id),
+                    answer_text: Set(Some(String::new())),
+                    is_correct: Set(None),
+                    score: Set(None),
+                    answered_at: Set(now),
+                    ..Default::default()
+                }
+                .insert(&txn)
+                .await?;
+            }
+            continue;
+        }
+
+        let user_ans_clean = ans_opt
+            .and_then(|a| a.answer_text.as_deref())
+            .map(|s| s.trim().to_uppercase())
+            .filter(|s| !s.is_empty());
+        let expected = q
+            .correct_answer
+            .as_deref()
+            .map(|s| s.trim().to_uppercase());
+        let is_correct = match (&user_ans_clean, &expected) {
+            (Some(u), Some(e)) => u == e,
+            _ => false,
+        };
+        let earned_dec = if is_correct { q.weight } else { Decimal::ZERO };
+
+        if let Some(existing_ans) = ans_opt {
+            let mut am: user_answers::ActiveModel = existing_ans.clone().into();
+            am.is_correct = Set(Some(is_correct));
+            am.score = Set(Some(earned_dec));
+            am.update(&txn).await?;
+        } else {
+            user_answers::ActiveModel {
+                session_id: Set(session_id),
+                user_id: Set(user_id),
+                group_id: Set(q.group_id),
+                question_id: Set(q.id),
+                answer_text: Set(None),
+                is_correct: Set(Some(false)),
+                score: Set(Some(Decimal::ZERO)),
+                answered_at: Set(now),
+                ..Default::default()
+            }
+            .insert(&txn)
+            .await?;
+        }
+
+        let existing_stat = user_question_stats::Entity::find_by_id((user_id, q.id))
+            .one(&txn)
+            .await?;
+        if let Some(st) = existing_stat {
+            let mut am: user_question_stats::ActiveModel = st.clone().into();
+            am.attempt_count = Set(st.attempt_count + 1);
+            if !is_correct {
+                am.wrong_count = Set(st.wrong_count + 1);
+                am.is_in_wrong_book = Set(true);
+            }
+            am.last_is_correct = Set(Some(is_correct));
+            am.last_answered_at = Set(Some(now));
+            am.update(&txn).await?;
+        } else {
+            user_question_stats::ActiveModel {
+                user_id: Set(user_id),
+                question_id: Set(q.id),
+                group_id: Set(q.group_id),
+                attempt_count: Set(1),
+                wrong_count: Set(if is_correct { 0 } else { 1 }),
+                last_is_correct: Set(Some(is_correct)),
+                last_answered_at: Set(Some(now)),
+                is_in_wrong_book: Set(!is_correct),
+                is_bookmarked: Set(false),
+                ..Default::default()
+            }
+            .insert(&txn)
+            .await?;
+        }
+    }
+
+    let mut item_am: practice_session_items::ActiveModel = target_item.into();
+    item_am.status = Set(SessionItemStatus::Completed);
+    item_am.update(&txn).await?;
+
+    // Recompute live score snapshot across all completed items so far
+    let all_items = practice_session_items::Entity::find()
+        .filter(practice_session_items::Column::SessionId.eq(session_id))
+        .all(&txn)
+        .await?;
+    let completed_gids: Vec<i64> = all_items
+        .iter()
+        .filter(|i| i.status == SessionItemStatus::Completed)
+        .map(|i| i.group_id)
+        .collect();
+
+    if !completed_gids.is_empty() {
+        let comp_groups = question_groups::Entity::find()
+            .filter(question_groups::Column::Id.is_in(completed_gids.clone()))
+            .all(&txn)
+            .await?;
+        let g_map: HashMap<i64, question_groups::Model> =
+            comp_groups.into_iter().map(|g| (g.id, g)).collect();
+        let comp_questions = questions::Entity::find()
+            .filter(questions::Column::GroupId.is_in(completed_gids))
+            .all(&txn)
+            .await?;
+        let all_ans = user_answers::Entity::find()
+            .filter(user_answers::Column::SessionId.eq(session_id))
+            .all(&txn)
+            .await?;
+        let a_map: HashMap<i64, user_answers::Model> =
+            all_ans.into_iter().map(|a| (a.question_id, a)).collect();
+
+        let inputs: Vec<QuestionScoreInput> = comp_questions
+            .iter()
+            .filter_map(|q| {
+                let g = g_map.get(&q.group_id)?;
+                let ans = a_map.get(&q.id);
+                Some(QuestionScoreInput {
+                    group_type: g.group_type,
+                    question_type: q.question_type,
+                    weight: q.weight.to_f64().unwrap_or(1.0),
+                    is_correct: ans.and_then(|a| a.is_correct),
+                    subjective_score: if q.question_type == QuestionType::Subjective {
+                        ans.and_then(|a| decimal_to_f64(a.score))
+                    } else {
+                        None
+                    },
+                })
+            })
+            .collect();
+
+        let score_out = evaluate_session_scores(&inputs);
+        let mut active_s: practice_sessions::ActiveModel = session.into();
+        if let Some(el) = req.elapsed_sec {
+            active_s.elapsed_sec = Set(el.max(0));
+        }
+        active_s.correct_count = Set(score_out.correct_count);
+        active_s.objective_score = Set(Some(score_out.objective_score));
+        active_s.scaled_score = Set(Some(score_out.scaled_score));
+        active_s.section_scores = Set(Some(score_out.section_scores));
+        active_s.update(&txn).await?;
+    }
+
+    txn.commit().await?;
+    get_session_detail(db, config, user_id, session_id).await
+}
+
 pub async fn self_grade_answer(
     db: &DatabaseConnection,
     config: &AppConfig,
@@ -808,10 +1055,6 @@ pub async fn self_grade_answer(
     if session.user_id != user_id {
         return Err(AppError::Forbidden("无权操作他人的练习记录".into()));
     }
-    if session.status != SessionStatus::Submitted {
-        return Err(AppError::BadRequest("仅支持对已交卷的主观题进行自评打分".into()));
-    }
-
     let answer = user_answers::Entity::find_by_id(answer_id)
         .one(db)
         .await?
@@ -826,6 +1069,19 @@ pub async fn self_grade_answer(
         .ok_or_else(|| AppError::NotFound("题目不存在".into()))?;
     if question.question_type != QuestionType::Subjective {
         return Err(AppError::BadRequest("仅主观题（写作/翻译）支持自评打分".into()));
+    }
+
+    let session_submitted = session.status == SessionStatus::Submitted;
+    if !session_submitted {
+        let item_completed = practice_session_items::Entity::find()
+            .filter(practice_session_items::Column::SessionId.eq(session_id))
+            .filter(practice_session_items::Column::GroupId.eq(question.group_id))
+            .one(db)
+            .await?
+            .is_some_and(|si| si.status == SessionItemStatus::Completed);
+        if !item_completed {
+            return Err(AppError::BadRequest("请先提交本题组或交卷后再进行主观题自评".into()));
+        }
     }
 
     let max_weight = question.weight.to_f64().unwrap_or(106.5);

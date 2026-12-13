@@ -1,8 +1,12 @@
+use crate::config::AppConfig;
 use crate::dto::common::PageData;
 use crate::dto::group::{FacetCount, GroupFacetsDto, GroupListItemDto, ListGroupsQuery};
-use crate::entities::sea_orm_active_enums::{ExamType, GroupType};
-use crate::entities::{audio_assets, question_groups, user_question_stats};
-use crate::error::AppResult;
+use crate::dto::practice::{PracticeQuestionDto, PracticeSessionItemDto};
+use crate::entities::sea_orm_active_enums::{ExamType, GroupType, QuestionType, SessionItemStatus};
+use crate::entities::{audio_assets, question_groups, questions, user_question_stats};
+use crate::error::{AppError, AppResult};
+use crate::services::practice_service::sanitize_group_content_for_in_progress;
+use rust_decimal::prelude::ToPrimitive;
 use sea_orm::sea_query::{extension::postgres::PgExpr, Expr};
 use sea_orm::{
     ColumnTrait, Condition, DatabaseConnection, EntityTrait, FromQueryResult, PaginatorTrait,
@@ -299,6 +303,93 @@ pub async fn get_facets(
         years,
         group_types,
         sub_categories,
+    })
+}
+
+pub async fn get_group_preview(
+    db: &DatabaseConnection,
+    config: &AppConfig,
+    group_id: i64,
+) -> AppResult<PracticeSessionItemDto> {
+    let g = question_groups::Entity::find_by_id(group_id)
+        .one(db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("题组不存在".into()))?;
+
+    let q_models = questions::Entity::find()
+        .filter(questions::Column::GroupId.eq(g.id))
+        .order_by_asc(questions::Column::OrderInGroup)
+        .all(db)
+        .await?;
+
+    let (audio_url, audio_duration_sec) = match g.audio_asset_id {
+        Some(aid) => match audio_assets::Entity::find_by_id(aid).one(db).await? {
+            Some(asset) => (
+                Some(config.build_audio_url(asset.id, &asset.storage_path)),
+                Some(asset.duration_sec),
+            ),
+            None => (None, None),
+        },
+        None => (None, None),
+    };
+
+    let q_dtos: Vec<PracticeQuestionDto> = q_models
+        .into_iter()
+        .map(|q| PracticeQuestionDto {
+            id: q.id,
+            group_id: q.group_id,
+            order_in_group: q.order_in_group,
+            display_no: if q.question_type == QuestionType::Subjective {
+                None
+            } else {
+                q.default_no.or(Some(q.order_in_group))
+            },
+            default_no: q.default_no,
+            question_type: q.question_type,
+            stem: q.stem,
+            options: q.options,
+            audio_start_sec: q.audio_start_sec,
+            audio_end_sec: q.audio_end_sec,
+            weight: q.weight.to_f64().unwrap_or(1.0),
+            user_answer_id: None,
+            user_answer: None,
+            correct_answer: None,
+            reference_answer: None,
+            explanation: None,
+            is_correct: None,
+            score: None,
+            ai_feedback: None,
+            is_in_wrong_book: false,
+            is_bookmarked: false,
+            user_note: None,
+        })
+        .collect();
+
+    let content = sanitize_group_content_for_in_progress(g.group_type, &g.content);
+
+    Ok(PracticeSessionItemDto {
+        item_id: g.id,
+        group_id: g.id,
+        section_key: default_section_key(g.group_type, g.sub_category.as_deref(), g.exam_type),
+        sort_order: 1,
+        start_no: q_dtos.first().and_then(|q| q.display_no),
+        elapsed_sec: 0,
+        status: SessionItemStatus::Pending,
+        exam_type: g.exam_type,
+        group_type: g.group_type,
+        sub_category: g.sub_category,
+        directions: g.directions,
+        intro: g.intro,
+        title: g.title,
+        content,
+        audio_asset_id: g.audio_asset_id,
+        audio_url,
+        audio_duration_sec,
+        audio_start_sec: g.audio_start_sec,
+        audio_end_sec: g.audio_end_sec,
+        source_year: g.source_year,
+        source_month: g.source_month,
+        questions: q_dtos,
     })
 }
 

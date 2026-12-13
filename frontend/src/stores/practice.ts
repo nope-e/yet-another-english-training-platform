@@ -7,6 +7,7 @@ export const usePracticeStore = defineStore('practice', () => {
   const session = ref<SessionDetail | null>(null)
   const loading = ref(false)
   const saving = ref(false)
+  const submittingItemId = ref<number | null>(null)
   const lastSavedAt = ref<string | null>(null)
   const activeItemIndex = ref(0)
   const elapsedSec = ref(0)
@@ -115,6 +116,46 @@ export const usePracticeStore = defineStore('practice', () => {
     }
   }
 
+  async function submitItem(itemId: number) {
+    if (!session.value) return null
+    const target = session.value.items.find((i) => i.item_id === itemId)
+    if (!target) return null
+    if (saveTimer) {
+      clearTimeout(saveTimer)
+      saveTimer = null
+    }
+    const targetQids = new Set(target.questions.map((q) => q.id))
+    const unsavedOthers: Array<[number, string]> = []
+    for (const qid of dirtyIds.value) {
+      if (!targetQids.has(qid) && answers.value[qid] != null) {
+        unsavedOthers.push([qid, answers.value[qid]])
+      }
+    }
+
+    submittingItemId.value = itemId
+    try {
+      const itemAnswers = target.questions.map((q) => ({
+        question_id: q.id,
+        answer_text: answers.value[q.id] ?? null,
+      }))
+      const updated = await sessionsApi.submitItem(session.value.id, itemId, {
+        elapsed_sec: elapsedSec.value,
+        answers: itemAnswers,
+      })
+      hydrate(updated)
+      if (unsavedOthers.length > 0) {
+        for (const [qid, val] of unsavedOthers) {
+          answers.value[qid] = val
+          dirtyIds.value.add(qid)
+        }
+        scheduleAutoSave()
+      }
+      return updated
+    } finally {
+      submittingItemId.value = null
+    }
+  }
+
   async function submitCurrentSession() {
     if (!session.value) return null
     if (saveTimer) {
@@ -137,6 +178,7 @@ export const usePracticeStore = defineStore('practice', () => {
     session,
     loading,
     saving,
+    submittingItemId,
     lastSavedAt,
     activeItemIndex,
     elapsedSec,
@@ -150,6 +192,7 @@ export const usePracticeStore = defineStore('practice', () => {
     setAnswer,
     toggleFlag,
     flushSave,
+    submitItem,
     submitCurrentSession,
   }
 })

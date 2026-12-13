@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search, Timer, VideoPlay } from '@element-plus/icons-vue'
+import { Document, Search, Timer, VideoPlay, View } from '@element-plus/icons-vue'
 import { papersApi, sessionsApi } from '@/api'
+import { useAuthStore } from '@/stores/auth'
 import type { ExamType, PaperSummary } from '@/types'
 
 const router = useRouter()
+const auth = useAuthStore()
+
 const examType = ref<ExamType>('cet4')
 const yearFilter = ref<number | undefined>(undefined)
 const keyword = ref('')
@@ -36,18 +39,24 @@ async function fetchPapers() {
   }
 }
 
+function browsePaper(paper: PaperSummary) {
+  router.push(`/papers/${paper.id}`)
+}
+
 async function startPaper(paper: PaperSummary, isTimed: boolean) {
-  startingId.value = paper.id
-  try {
-    const session = await sessionsApi.create({
-      mode: 'full_paper',
-      paper_id: paper.id,
-      is_timed: isTimed,
-    })
-    router.push(`/practice/${session.id}`)
-  } finally {
-    startingId.value = null
-  }
+  await auth.requireAuth(async () => {
+    startingId.value = paper.id
+    try {
+      const session = await sessionsApi.create({
+        mode: 'full_paper',
+        paper_id: paper.id,
+        is_timed: isTimed,
+      })
+      router.push(`/practice/${session.id}`)
+    } finally {
+      startingId.value = null
+    }
+  }, `请先登录后开始《${paper.title}》的在线作答与 710 分制自动评分。`)
 }
 
 watch([examType, yearFilter], () => {
@@ -55,17 +64,25 @@ watch([examType, yearFilter], () => {
   fetchPapers()
 })
 
+watch(
+  () => auth.isAuthenticated,
+  () => {
+    fetchPapers()
+  },
+)
+
 onMounted(fetchPapers)
 </script>
 
 <template>
-  <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
+  <el-space direction="vertical" fill :size="18" style="width: 100%">
+    <!-- Header Row -->
+    <div class="page-head">
       <div>
-        <h1 class="text-2xl font-bold text-slate-900">整卷真题库</h1>
-        <p class="text-sm text-slate-500 mt-1">
-          2015–2026 历年四六级完整真题，含写作、原声听力、三类阅读与翻译
-        </p>
+        <h1 class="page-title">整卷真题库</h1>
+        <el-text type="info">
+          2015–2026 历年四六级完整真题 · 默认支持游客浏览仿 CET 原卷与 PDF 导出，登录后解锁在线做题与 710 分制评分
+        </el-text>
       </div>
       <el-segmented
         v-model="examType"
@@ -77,133 +94,208 @@ onMounted(fetchPapers)
       />
     </div>
 
-    <!-- Filter Bar -->
-    <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center gap-3">
-      <el-select
-        v-model="yearFilter"
-        clearable
-        placeholder="按年份筛选"
-        class="w-40"
-      >
-        <el-option v-for="y in yearOptions" :key="y" :label="`${y} 年`" :value="y" />
-      </el-select>
+    <!-- Filter Bar Card -->
+    <el-card shadow="never" body-style="padding: 16px 20px">
+      <div class="filter-bar">
+        <el-space wrap :size="12">
+          <el-select v-model="yearFilter" clearable placeholder="按年份筛选" style="width: 140px">
+            <el-option v-for="y in yearOptions" :key="y" :label="`${y} 年`" :value="y" />
+          </el-select>
 
-      <el-input
-        v-model="keyword"
-        placeholder="搜索试卷标题（如 2026年6月）"
-        class="w-72"
-        clearable
-        @keyup.enter="
-          () => {
-            page = 1
-            fetchPapers()
-          }
-        "
-        @clear="
-          () => {
-            page = 1
-            fetchPapers()
-          }
-        "
-      >
-        <template #prefix>
-          <el-icon><Search /></el-icon>
-        </template>
-      </el-input>
+          <el-input
+            v-model="keyword"
+            placeholder="搜索试卷标题（如 2026年6月）"
+            :prefix-icon="Search"
+            clearable
+            style="width: 280px"
+            @keyup.enter="
+              () => {
+                page = 1
+                fetchPapers()
+              }
+            "
+            @clear="
+              () => {
+                page = 1
+                fetchPapers()
+              }
+            "
+          />
 
-      <el-button
-        type="primary"
-        plain
-        @click="
-          () => {
-            page = 1
-            fetchPapers()
-          }
-        "
-      >
-        查询
-      </el-button>
+          <el-button
+            type="primary"
+            plain
+            @click="
+              () => {
+                page = 1
+                fetchPapers()
+              }
+            "
+          >
+            查询
+          </el-button>
+        </el-space>
 
-      <div class="ml-auto text-xs text-slate-500">共 {{ total }} 套真题</div>
-    </div>
+        <el-tag type="info" effect="plain">共 {{ total }} 套真题</el-tag>
+      </div>
+    </el-card>
 
     <!-- Paper Cards Grid -->
-    <div
-      v-loading="loading"
-      class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 min-h-48"
-    >
-      <div
-        v-for="p in papers"
-        :key="p.id"
-        class="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between hover:border-indigo-300 hover:shadow-sm transition"
-      >
-        <div>
-          <div class="flex items-center justify-between gap-2">
-            <el-tag size="small" :type="p.exam_type === 'cet4' ? 'primary' : 'warning'">
-              {{ p.exam_type.toUpperCase() }} · {{ p.year }}年{{ p.month }}月
-            </el-tag>
-            <el-tag v-if="p.best_scaled_score != null" size="small" type="success" effect="light">
-              最高 {{ p.best_scaled_score }} 分
-            </el-tag>
-            <span v-else class="text-xs text-slate-400">未作答</span>
-          </div>
+    <div v-loading="loading" style="min-height: 220px">
+      <el-row v-if="papers.length > 0" :gutter="16">
+        <el-col
+          v-for="p in papers"
+          :key="p.id"
+          :xs="24"
+          :sm="12"
+          :lg="8"
+          style="margin-bottom: 16px"
+        >
+          <el-card shadow="hover" class="paper-card">
+            <template #header>
+              <div class="paper-card-top">
+                <el-tag size="small" :type="p.exam_type === 'cet4' ? 'primary' : 'warning'">
+                  {{ p.exam_type.toUpperCase() }} · {{ p.year }}年{{ p.month }}月
+                </el-tag>
+                <el-tag v-if="p.best_scaled_score != null" size="small" type="success" effect="light">
+                  最高 {{ p.best_scaled_score }} 分
+                </el-tag>
+                <el-tag v-else-if="auth.isAuthenticated" size="small" type="info" effect="plain">
+                  未作答
+                </el-tag>
+                <el-tag v-else size="small" type="success" effect="plain">
+                  免登录可读
+                </el-tag>
+              </div>
+            </template>
 
-          <h3 class="text-base font-bold text-slate-900 mt-3 leading-snug">{{ p.title }}</h3>
+            <div class="paper-title" @click="browsePaper(p)">
+              <el-icon style="margin-right: 6px; vertical-align: -2px" color="var(--el-color-primary)">
+                <Document />
+              </el-icon>
+              {{ p.title }}
+            </div>
 
-          <div class="mt-3 flex flex-wrap gap-3 text-xs text-slate-500">
-            <span>{{ p.group_count }} 个题组</span>
-            <span>·</span>
-            <span>{{ p.question_count }} 题</span>
-            <span>·</span>
-            <span>{{ Math.round((p.time_limit_sec || 7500) / 60) }} 分钟</span>
-            <span v-if="p.attempt_count > 0">· 已练 {{ p.attempt_count }} 次</span>
-          </div>
-        </div>
+            <el-descriptions :column="3" size="small" class="paper-meta">
+              <el-descriptions-item label="题组">{{ p.group_count }}</el-descriptions-item>
+              <el-descriptions-item label="题量">{{ p.question_count }} 题</el-descriptions-item>
+              <el-descriptions-item label="时长">
+                {{ Math.round((p.time_limit_sec || 7500) / 60) }} 分
+              </el-descriptions-item>
+            </el-descriptions>
 
-        <div class="mt-5 pt-4 border-t border-slate-100 flex items-center gap-2">
-          <el-button
-            v-if="p.last_session_status === 'in_progress' && p.last_session_id"
-            type="success"
-            size="small"
-            class="flex-1"
-            @click="router.push(`/practice/${p.last_session_id}`)"
-          >
-            继续上次作答
-          </el-button>
-          <template v-else>
-            <el-button
-              type="primary"
-              size="small"
-              class="flex-1"
-              :loading="startingId === p.id"
-              @click="startPaper(p, true)"
-            >
-              <el-icon class="mr-1"><Timer /></el-icon>
-              限时模考
-            </el-button>
-            <el-button
-              size="small"
-              class="flex-1"
-              :loading="startingId === p.id"
-              @click="startPaper(p, false)"
-            >
-              <el-icon class="mr-1"><VideoPlay /></el-icon>
-              自由练习
-            </el-button>
-          </template>
-        </div>
-      </div>
+            <el-divider style="margin: 12px 0" />
+
+            <div class="paper-actions">
+              <el-button type="primary" plain size="small" :icon="View" @click="browsePaper(p)">
+                浏览试卷 / PDF
+              </el-button>
+
+              <el-button
+                v-if="auth.isAuthenticated && p.last_session_status === 'in_progress' && p.last_session_id"
+                type="success"
+                size="small"
+                @click="router.push(`/practice/${p.last_session_id}`)"
+              >
+                继续作答
+              </el-button>
+              <el-dropdown
+                v-else
+                split-button
+                type="primary"
+                size="small"
+                :disabled="startingId === p.id"
+                @click="startPaper(p, false)"
+                @command="(cmd: string) => startPaper(p, cmd === 'timed')"
+              >
+                <el-icon style="margin-right: 4px"><VideoPlay /></el-icon>
+                做题评分
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="free" :icon="VideoPlay">自由练习并评分</el-dropdown-item>
+                    <el-dropdown-item command="timed" :icon="Timer">限时全真模考</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
+          </el-card>
+        </el-col>
+      </el-row>
+
+      <el-empty v-else-if="!loading" description="当前筛选条件下没有真题试卷" />
     </div>
 
-    <div class="flex justify-center pt-2" v-if="total > pageSize">
+    <div v-if="total > pageSize" style="display: flex; justify-content: center">
       <el-pagination
         v-model:current-page="page"
         :page-size="pageSize"
         :total="total"
         background
-        layout="prev, pager, next"
+        layout="prev, pager, next, total"
         @current-change="fetchPapers"
       />
     </div>
-  </div>
+  </el-space>
 </template>
+
+<style scoped>
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.page-title {
+  margin: 0 0 4px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--el-text-color-primary);
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.paper-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.paper-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.paper-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--el-text-color-primary);
+  line-height: 1.5;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.paper-title:hover {
+  color: var(--el-color-primary);
+}
+
+.paper-meta {
+  margin-top: 10px;
+}
+
+.paper-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+</style>

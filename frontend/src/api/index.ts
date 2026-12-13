@@ -8,9 +8,11 @@ import type {
   GroupType,
   PageData,
   PaperDetail,
+  PaperPreview,
   PaperSummary,
   PaperType,
   PracticeMode,
+  PracticeSessionItem,
   ReviewQuestion,
   ScoreTrendPoint,
   SessionDetail,
@@ -40,6 +42,7 @@ export const papersApi = {
     page_size?: number
   }) => apiClient.get<unknown, PageData<PaperSummary>>('/papers', { params }),
   detail: (id: number) => apiClient.get<unknown, PaperDetail>(`/papers/${id}`),
+  preview: (id: number) => apiClient.get<unknown, PaperPreview>(`/papers/${id}/preview`),
   createCustom: (payload: {
     title: string
     exam_type: ExamType
@@ -94,6 +97,7 @@ export const groupsApi = {
   }) => apiClient.get<unknown, PageData<GroupListItem>>('/groups', { params }),
   facets: (exam_type?: ExamType) =>
     apiClient.get<unknown, GroupFacets>('/groups/facets', { params: { exam_type } }),
+  preview: (id: number) => apiClient.get<unknown, PracticeSessionItem>(`/groups/${id}/preview`),
 }
 
 export const sessionsApi = {
@@ -127,6 +131,14 @@ export const sessionsApi = {
       answers: { question_id: number; answer_text: string | null }[]
     },
   ) => apiClient.post<unknown, SessionDetail>(`/sessions/${id}/submit`, payload),
+  submitItem: (
+    id: number,
+    itemId: number,
+    payload: {
+      elapsed_sec?: number
+      answers: { question_id: number; answer_text: string | null }[]
+    },
+  ) => apiClient.post<unknown, SessionDetail>(`/sessions/${id}/items/${itemId}/submit`, payload),
   selfGrade: (sessionId: number, answerId: number, payload: { score: number; comment?: string }) =>
     apiClient.patch<unknown, SessionDetail>(
       `/sessions/${sessionId}/answers/${answerId}/self-grade`,

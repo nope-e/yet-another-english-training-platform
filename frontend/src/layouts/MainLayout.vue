@@ -2,15 +2,17 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  Collection,
   DataAnalysis,
   Document,
-  Collection,
   MagicStick,
   Notebook,
   SwitchButton,
+  User,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useBuilderStore } from '@/stores/builder'
+import ThemeToggleButton from '@/components/common/ThemeToggleButton.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -18,86 +20,263 @@ const auth = useAuthStore()
 const builder = useBuilderStore()
 
 const navItems = [
-  { path: '/dashboard', label: '学习看板', icon: DataAnalysis },
-  { path: '/papers', label: '整卷真题', icon: Document },
-  { path: '/drill', label: '分题专项', icon: Collection },
+  { path: '/papers', label: '整卷真题库', icon: Document },
+  { path: '/drill', label: '分题专项库', icon: Collection },
   { path: '/builder', label: '自主组卷', icon: MagicStick, badge: true },
-  { path: '/review', label: '错题与收藏', icon: Notebook },
+  { path: '/dashboard', label: '学习看板', icon: DataAnalysis, authHint: true },
+  { path: '/review', label: '错题与收藏', icon: Notebook, authHint: true },
 ]
 
-const currentPath = computed(() => route.path)
+const activeMenu = computed(() => {
+  const found = navItems.find((item) => route.path.startsWith(item.path))
+  return found ? found.path : '/papers'
+})
+
+function handleSelect(index: string) {
+  router.push(index)
+}
 
 function handleLogout() {
   auth.logout()
-  router.push('/login')
+  if (route.meta.requiresAuth) {
+    router.push('/papers')
+  }
 }
 </script>
 
 <template>
-  <div class="min-h-screen flex bg-slate-50">
-    <!-- Sidebar -->
-    <aside class="w-60 shrink-0 bg-white border-r border-slate-200 flex flex-col">
-      <div class="h-16 px-5 flex items-center gap-3 border-b border-slate-100">
-        <div
-          class="w-9 h-9 rounded-xl bg-indigo-600 text-white font-bold flex items-center justify-center shadow-sm"
-        >
-          CE
+  <el-container class="app-shell">
+    <!-- Left Element Plus Navigation Aside -->
+    <el-aside width="236px" class="app-aside no-print">
+      <div class="brand-header" @click="router.push('/papers')">
+        <el-avatar :size="36" shape="square" class="brand-avatar">CE</el-avatar>
+        <div class="brand-meta">
+          <div class="brand-title">YAET Platform</div>
+          <el-text type="info" size="small">CET-4 / CET-6 真题</el-text>
         </div>
-        <div>
-          <div class="font-bold text-slate-900 leading-tight tracking-tight">YAET Platform</div>
-          <div class="text-xs text-slate-400">CET-4 / CET-6 精练系统</div>
+        <div class="brand-theme-btn" @click.stop>
+          <ThemeToggleButton />
         </div>
       </div>
 
-      <nav class="flex-1 p-3 space-y-1">
-        <router-link
-          v-for="item in navItems"
-          :key="item.path"
-          :to="item.path"
-          class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors"
-          :class="
-            currentPath.startsWith(item.path)
-              ? 'bg-indigo-50 text-indigo-700'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-          "
+      <el-scrollbar class="aside-scroll">
+        <el-menu
+          :default-active="activeMenu"
+          class="aside-menu"
+          @select="handleSelect"
         >
-          <span class="flex items-center gap-3">
-            <el-icon :size="18"><component :is="item.icon" /></el-icon>
-            {{ item.label }}
-          </span>
-          <span
-            v-if="item.badge && builder.selectedGroups.length > 0"
-            class="px-2 py-0.5 text-xs font-semibold rounded-full bg-indigo-600 text-white"
-          >
-            {{ builder.selectedGroups.length }}
-          </span>
-        </router-link>
-      </nav>
+          <el-menu-item v-for="item in navItems" :key="item.path" :index="item.path">
+            <el-icon><component :is="item.icon" /></el-icon>
+            <span class="menu-label">{{ item.label }}</span>
+            <el-badge
+              v-if="item.badge && builder.selectedGroups.length > 0"
+              :value="builder.selectedGroups.length"
+              type="primary"
+              class="menu-badge"
+            />
+            <el-tag
+              v-else-if="item.authHint && !auth.isAuthenticated"
+              size="small"
+              type="info"
+              effect="plain"
+              class="menu-tag"
+            >
+              登录
+            </el-tag>
+          </el-menu-item>
+        </el-menu>
+      </el-scrollbar>
 
-      <div class="p-4 border-t border-slate-100">
-        <div class="flex items-center justify-between">
-          <div class="min-w-0">
-            <div class="text-sm font-semibold text-slate-800 truncate">
-              {{ auth.user?.username || '学习者' }}
+      <div class="aside-footer">
+        <template v-if="auth.isAuthenticated">
+          <div class="user-card">
+            <el-avatar :size="34" :icon="User" class="user-avatar" />
+            <div class="user-info">
+              <div class="user-name">{{ auth.user?.username || '学习者' }}</div>
+              <el-text type="info" size="small" truncated>
+                {{ auth.user?.email || 'CET 备考中' }}
+              </el-text>
             </div>
-            <div class="text-xs text-slate-400 truncate">
-              {{ auth.user?.email || 'CET 备考中' }}
-            </div>
+            <el-tooltip content="退出登录" placement="top">
+              <el-button circle text :icon="SwitchButton" @click="handleLogout" />
+            </el-tooltip>
           </div>
-          <el-tooltip content="退出登录" placement="top">
-            <el-button circle text @click="handleLogout">
-              <el-icon><SwitchButton /></el-icon>
-            </el-button>
-          </el-tooltip>
-        </div>
+        </template>
+        <template v-else>
+          <el-card shadow="never" body-style="padding: 12px">
+            <div class="guest-box">
+              <div class="guest-title">
+                <el-tag size="small" type="success" effect="light">游客模式</el-tag>
+                <el-text size="small" type="info">可免费浏览试卷</el-text>
+              </div>
+              <el-text size="small" type="info" class="guest-desc">
+                登录后可在线作答、710 分制自动评分并沉淀错题本
+              </el-text>
+              <el-button
+                type="primary"
+                size="small"
+                style="width: 100%; margin-top: 8px"
+                @click="auth.openAuthDialog('登录账号即可解锁在线做题、交卷评分与错题复盘。')"
+              >
+                登录 / 注册
+              </el-button>
+            </div>
+          </el-card>
+        </template>
       </div>
-    </aside>
+    </el-aside>
 
-    <!-- Main Content -->
-    <main class="flex-1 min-w-0 overflow-y-auto">
-      <div class="max-w-7xl mx-auto p-6 lg:p-8">
-        <RouterView />
-      </div>
-    </main>
-  </div>
+    <!-- Main Viewport -->
+    <el-container direction="vertical" class="app-main-wrap">
+      <el-main class="app-main">
+        <div class="app-content">
+          <RouterView />
+        </div>
+      </el-main>
+    </el-container>
+  </el-container>
 </template>
+
+<style scoped>
+.app-shell {
+  min-height: 100vh;
+  background-color: var(--el-bg-color-page);
+}
+
+.app-aside {
+  background-color: var(--el-bg-color);
+  border-right: 1px solid var(--el-border-color-lighter);
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+
+.brand-header {
+  height: 56px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.brand-avatar {
+  background-color: var(--el-color-primary);
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.brand-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  flex: 1;
+  min-width: 0;
+}
+
+.brand-theme-btn {
+  flex-shrink: 0;
+}
+
+.brand-title {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--el-text-color-primary);
+}
+
+.aside-scroll {
+  flex: 1;
+}
+
+.aside-menu {
+  border-right: none;
+  padding: 8px;
+}
+
+.aside-menu :deep(.el-menu-item) {
+  border-radius: 8px;
+  margin-bottom: 4px;
+  height: 44px;
+}
+
+.menu-label {
+  flex: 1;
+}
+
+.menu-badge {
+  margin-left: auto;
+}
+
+.menu-tag {
+  margin-left: auto;
+}
+
+.aside-footer {
+  padding: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  flex-shrink: 0;
+}
+
+.user-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.user-avatar {
+  background-color: var(--el-color-primary-light-8);
+  color: var(--el-color-primary);
+  flex-shrink: 0;
+}
+
+.user-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.user-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guest-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.guest-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.guest-desc {
+  line-height: 1.5;
+}
+
+.app-main-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.app-main {
+  padding: 24px;
+}
+
+.app-content {
+  max-width: 1280px;
+  margin: 0 auto;
+}
+</style>

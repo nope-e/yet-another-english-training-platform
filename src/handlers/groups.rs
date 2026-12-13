@@ -31,10 +31,19 @@ async fn get_facets(
     Ok(HttpResponse::Ok().json(ApiResponse::ok(data)))
 }
 
+async fn get_group_preview(
+    state: web::Data<AppState>,
+    path: web::Path<i64>,
+) -> AppResult<HttpResponse> {
+    let data = group_service::get_group_preview(&state.db, &state.config, path.into_inner()).await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(data)))
+}
+
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/groups")
             .route("", web::get().to(list_groups))
-            .route("/facets", web::get().to(get_facets)),
+            .route("/facets", web::get().to(get_facets))
+            .route("/{id}/preview", web::get().to(get_group_preview)),
     );
 }
