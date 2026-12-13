@@ -73,9 +73,7 @@ async function handleRegister() {
         <template #header>
           <div class="auth-header">
             <el-space :size="10">
-              <el-avatar shape="square" :size="36" style="background: var(--el-color-primary); font-weight: 700">
-                CE
-              </el-avatar>
+              <img src="/favicon.svg" alt="YAET" style="width: 36px; height: 36px; border-radius: 8px; display: block" />
               <div>
                 <div class="auth-title">YAET · CET-4 / CET-6 精练平台</div>
                 <el-text size="small" type="info">登录后解锁在线作答、710 分制自动评分与错题沉淀</el-text>

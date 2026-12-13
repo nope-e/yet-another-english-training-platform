@@ -49,7 +49,7 @@ function handleLogout() {
     <!-- Left Element Plus Navigation Aside -->
     <el-aside width="236px" class="app-aside no-print">
       <div class="brand-header" @click="router.push('/papers')">
-        <el-avatar :size="36" shape="square" class="brand-avatar">CE</el-avatar>
+        <img src="/favicon.svg" alt="YAET" class="brand-logo" />
         <div class="brand-meta">
           <div class="brand-title">YAET Platform</div>
           <el-text type="info" size="small">CET-4 / CET-6 真题</el-text>
@@ -164,11 +164,12 @@ function handleLogout() {
   flex-shrink: 0;
 }
 
-.brand-avatar {
-  background-color: var(--el-color-primary);
-  color: #fff;
-  font-weight: 700;
-  font-size: 15px;
+.brand-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  display: block;
 }
 
 .brand-meta {
