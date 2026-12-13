@@ -10,6 +10,8 @@ pub struct Model {
     pub exam_type: ExamType,
     #[sea_orm(unique)]
     pub source_key: String,
+    #[sea_orm(unique)]
+    pub content_hash: Option<String>,
     #[sea_orm(column_type = "Text")]
     pub storage_path: String,
     #[sea_orm(column_type = "Double")]

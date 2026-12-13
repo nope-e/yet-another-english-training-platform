@@ -11,6 +11,7 @@ pub struct AppConfig {
     pub data_dir: PathBuf,
     pub audio_public_base_url: Option<String>,
     pub cors_origins: Vec<String>,
+    pub auto_migrate: bool,
     pub seed_demo_user: bool,
 }
 
@@ -47,6 +48,10 @@ impl AppConfig {
             .filter(|s| !s.is_empty())
             .collect();
 
+        let auto_migrate = std::env::var("AUTO_MIGRATE")
+            .unwrap_or_else(|_| "true".to_string())
+            .eq_ignore_ascii_case("true");
+
         let seed_demo_user = std::env::var("SEED_DEMO_USER")
             .unwrap_or_else(|_| "true".to_string())
             .eq_ignore_ascii_case("true");
@@ -60,6 +65,7 @@ impl AppConfig {
             data_dir,
             audio_public_base_url,
             cors_origins,
+            auto_migrate,
             seed_demo_user,
         })
     }

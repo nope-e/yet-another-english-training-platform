@@ -1,6 +1,7 @@
 use actix_cors::Cors;
 use actix_web::{http::header, middleware::Logger, web, App, HttpServer};
 use anyhow::{Context, Result};
+use migration::{Migrator, MigratorTrait};
 use yet_another_english_training_platform::config::AppConfig;
 use yet_another_english_training_platform::db::init_db;
 use yet_another_english_training_platform::handlers::configure_routes;
@@ -17,6 +18,13 @@ async fn main() -> Result<()> {
 
     let config = AppConfig::from_env().context("Failed to load application configuration")?;
     let db = init_db(&config.database_url).await?;
+
+    if config.auto_migrate {
+        tracing::info!("Running SeaORM database migrations...");
+        Migrator::up(&db, None)
+            .await
+            .context("Failed to run SeaORM database migrations")?;
+    }
 
     if config.seed_demo_user
         && let Err(err) = auth_service::ensure_demo_user(&db).await

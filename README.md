@@ -27,16 +27,24 @@
 git submodule update --init --recursive
 ```
 
-### 2. 初始化 PostgreSQL 数据库
-
-在 DataGrip 或 `psql` 中创建数据库（如 `cet_platform`）并执行根目录的 [001_init.sql](./001_init.sql)。
-
-### 3. 配置环境变量并导入真题数据
+### 2. 配置环境变量并执行 SeaORM 数据库迁移
 
 ```bash
 cp .env.example .env
-# 编辑 .env 中的 DATABASE_URL 与 JWT_SECRET
+# 编辑 .env 中的 DATABASE_URL（指向你在 PostgreSQL 中建好的空库，如 cet_platform）与 JWT_SECRET
 
+# 方式 A：通过 SeaORM Migration CLI 手动执行迁移（推荐用于生产/脚本流程）
+cargo run -p migration -- up
+# 查看迁移状态 / 回滚 / 重置：
+cargo run -p migration -- status
+cargo run -p migration -- down
+
+# 方式 B：直接启动后端 cargo run，也会在 AUTO_MIGRATE=true 时自动执行迁移
+```
+
+### 3. 导入真题数据
+
+```bash
 pip install -r scripts/requirements.txt
 # 可先预演校验：
 python scripts/import_data.py --data-dir ./data --dry-run

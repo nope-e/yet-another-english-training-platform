@@ -480,11 +480,27 @@ def build_paper_groups(paper: dict[str, Any]) -> list[PreparedGroup]:
     return groups
 
 
+def sha256_file(file_path: Path) -> str:
+    h = hashlib.sha256()
+    with file_path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def collect_audio_metadata(
     data_dir: Path, papers: list[dict[str, Any]]
-) -> dict[str, dict[str, Any]]:
-    assets: dict[str, dict[str, Any]] = {}
-    max_end_by_key: dict[str, float] = {}
+) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+    """
+    Scan referenced .m4a audio files and deduplicate byte-identical recordings by SHA-256.
+
+    Returns:
+      - assets_by_hash: content_hash -> canonical asset metadata (including alias_source_keys)
+      - source_key_to_hash: original source_key (e.g. cet4_2016-06-set3) -> content_hash
+    """
+    assets_by_hash: dict[str, dict[str, Any]] = {}
+    source_key_to_hash: dict[str, str] = {}
+    max_end_by_hash: dict[str, float] = {}
 
     for paper in papers:
         exam_type = paper["exam_type"]
@@ -494,36 +510,49 @@ def collect_audio_metadata(
                 audio = item.get("audio")
                 if not audio:
                     continue
-                storage_path: str = audio["file_path"]
+                storage_path: str = audio["file_path"].replace("\\", "/")
                 source_key = f"{exam_type}_{Path(storage_path).stem}"
-                q_end = (audio.get("questions_range") or {}).get("end")
-                p_end = (audio.get("passage_range") or {}).get("end")
-                candidate_end = max(float(q_end or 0.0), float(p_end or 0.0))
-                max_end_by_key[source_key] = max(max_end_by_key.get(source_key, 0.0), candidate_end)
 
-                if source_key not in assets:
+                content_hash = source_key_to_hash.get(source_key)
+                if content_hash is None:
                     abs_audio = data_dir / storage_path
                     if not abs_audio.exists():
                         raise FileNotFoundError(f"Audio file not found: {abs_audio}")
-                    file_size = abs_audio.stat().st_size
-                    duration = parse_m4a_duration_sec(abs_audio)
-                    assets[source_key] = {
-                        "exam_type": exam_type,
-                        "source_key": source_key,
-                        "storage_path": storage_path.replace("\\", "/"),
-                        "duration_sec": duration,
-                        "file_size": file_size,
-                    }
+                    content_hash = sha256_file(abs_audio)
+                    source_key_to_hash[source_key] = content_hash
 
-    for source_key, meta in assets.items():
+                    if content_hash not in assets_by_hash:
+                        file_size = abs_audio.stat().st_size
+                        duration = parse_m4a_duration_sec(abs_audio)
+                        assets_by_hash[content_hash] = {
+                            "exam_type": exam_type,
+                            "source_key": source_key,
+                            "content_hash": content_hash,
+                            "storage_path": storage_path,
+                            "duration_sec": duration,
+                            "file_size": file_size,
+                            "alias_source_keys": [source_key],
+                        }
+                    else:
+                        if source_key not in assets_by_hash[content_hash]["alias_source_keys"]:
+                            assets_by_hash[content_hash]["alias_source_keys"].append(source_key)
+
+                q_end = (audio.get("questions_range") or {}).get("end")
+                p_end = (audio.get("passage_range") or {}).get("end")
+                candidate_end = max(float(q_end or 0.0), float(p_end or 0.0))
+                max_end_by_hash[content_hash] = max(
+                    max_end_by_hash.get(content_hash, 0.0), candidate_end
+                )
+
+    for content_hash, meta in assets_by_hash.items():
         if meta["duration_sec"] is None:
-            meta["duration_sec"] = round(max_end_by_key.get(source_key, 0.0) + 10.0, 2)
+            meta["duration_sec"] = round(max_end_by_hash.get(content_hash, 0.0) + 10.0, 2)
 
-    return assets
+    return assets_by_hash, source_key_to_hash
 
 
 def run_dry_run(data_dir: Path, papers: list[dict[str, Any]]) -> None:
-    audio_assets = collect_audio_metadata(data_dir, papers)
+    audio_by_hash, source_key_to_hash = collect_audio_metadata(data_dir, papers)
     unique_hashes: set[str] = set()
     total_group_refs = 0
     total_unique_questions = 0
@@ -539,13 +568,15 @@ def run_dry_run(data_dir: Path, papers: list[dict[str, Any]]) -> None:
                 unique_hashes.add(g.content_hash)
                 total_unique_questions += len(g.questions)
 
-    durations = [a["duration_sec"] for a in audio_assets.values()]
+    durations = [a["duration_sec"] for a in audio_by_hash.values()]
+    raw_audio_count = len(source_key_to_hash)
     print("=== DRY RUN SUMMARY ===")
     print(f"Data directory        : {data_dir.resolve()}")
     print(f"Papers parsed         : {len(papers)}")
     print(
-        f"Audio assets          : {len(audio_assets)} "
-        f"(duration min={min(durations):.1f}s, max={max(durations):.1f}s)"
+        f"Unique audio assets   : {len(audio_by_hash)} / {raw_audio_count} files "
+        f"(deduplicated {raw_audio_count - len(audio_by_hash)}, "
+        f"duration min={min(durations):.1f}s, max={max(durations):.1f}s)"
     )
     print(f"Paper-item links      : {total_group_refs}")
     print(f"Unique question_groups: {len(unique_hashes)} (deduplicated {dedup_hits})")
@@ -562,10 +593,11 @@ def run_import(data_dir: Path, database_url: str, papers: list[dict[str, Any]]) 
             "  pip install -r scripts/requirements.txt"
         ) from exc
 
-    audio_assets = collect_audio_metadata(data_dir, papers)
+    audio_by_hash, source_key_to_hash = collect_audio_metadata(data_dir, papers)
 
     stats = {
         "audio_inserted": 0,
+        "audio_dedup_merged": 0,
         "groups_inserted": 0,
         "groups_reused": 0,
         "questions_inserted": 0,
@@ -576,34 +608,65 @@ def run_import(data_dir: Path, database_url: str, papers: list[dict[str, Any]]) 
 
     with psycopg.connect(database_url, autocommit=False) as conn:
         with conn.cursor() as cur:
-            # 1. Upsert audio_assets
-            audio_id_map: dict[str, int] = {}
-            for source_key, meta in audio_assets.items():
+            # 1. Deduplicated audio_assets upsert (by content_hash) + merge any pre-existing dup rows
+            audio_id_by_hash: dict[str, int] = {}
+            for content_hash, meta in audio_by_hash.items():
+                alias_keys: list[str] = meta["alias_source_keys"]
                 cur.execute(
                     """
-                    INSERT INTO audio_assets (exam_type, source_key, storage_path, duration_sec, file_size)
-                    VALUES (%s, %s, %s, %s, %s)
-                    ON CONFLICT (source_key) DO NOTHING
-                    RETURNING id
+                    SELECT id, source_key, content_hash
+                    FROM audio_assets
+                    WHERE content_hash = %s OR source_key = ANY(%s)
+                    ORDER BY id ASC
                     """,
-                    (
-                        meta["exam_type"],
-                        meta["source_key"],
-                        meta["storage_path"],
-                        meta["duration_sec"],
-                        meta["file_size"],
-                    ),
+                    (content_hash, alias_keys),
                 )
-                row = cur.fetchone()
-                if row:
-                    audio_id_map[source_key] = row[0]
-                    stats["audio_inserted"] += 1
+                existing_rows = cur.fetchall()
+
+                if existing_rows:
+                    canonical_id = existing_rows[0][0]
+                    dup_ids = [r[0] for r in existing_rows[1:]]
+                    if dup_ids:
+                        cur.execute(
+                            """
+                            UPDATE question_groups
+                            SET audio_asset_id = %s
+                            WHERE audio_asset_id = ANY(%s)
+                            """,
+                            (canonical_id, dup_ids),
+                        )
+                        cur.execute(
+                            "DELETE FROM audio_assets WHERE id = ANY(%s)",
+                            (dup_ids,),
+                        )
+                        stats["audio_dedup_merged"] += len(dup_ids)
+
+                    if existing_rows[0][2] != content_hash:
+                        cur.execute(
+                            "UPDATE audio_assets SET content_hash = %s, storage_path = %s WHERE id = %s",
+                            (content_hash, meta["storage_path"], canonical_id),
+                        )
+                    audio_id_by_hash[content_hash] = canonical_id
                 else:
                     cur.execute(
-                        "SELECT id FROM audio_assets WHERE source_key = %s",
-                        (source_key,),
+                        """
+                        INSERT INTO audio_assets (
+                            exam_type, source_key, content_hash, storage_path, duration_sec, file_size
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s)
+                        RETURNING id
+                        """,
+                        (
+                            meta["exam_type"],
+                            meta["source_key"],
+                            content_hash,
+                            meta["storage_path"],
+                            meta["duration_sec"],
+                            meta["file_size"],
+                        ),
                     )
-                    audio_id_map[source_key] = cur.fetchone()[0]
+                    audio_id_by_hash[content_hash] = cur.fetchone()[0]
+                    stats["audio_inserted"] += 1
 
             conn.commit()
 
@@ -659,7 +722,9 @@ def run_import(data_dir: Path, database_url: str, papers: list[dict[str, Any]]) 
                     group_id = group_id_cache.get(g.content_hash)
                     if group_id is None:
                         audio_asset_id = (
-                            audio_id_map[g.audio_source_key] if g.audio_source_key else None
+                            audio_id_by_hash[source_key_to_hash[g.audio_source_key]]
+                            if g.audio_source_key
+                            else None
                         )
                         cur.execute(
                             """

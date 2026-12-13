@@ -1,3 +1,6 @@
+[workspace]
+members = [".", "migration"]
+
 [package]
 name = "yet-another-english-training-platform"
 version = "0.1.0"
@@ -13,6 +16,7 @@ chrono = { version = "0.4", features = ["serde"] }
 dotenvy = "0.15"
 futures-util = "0.3"
 jsonwebtoken = "9"
+migration = { path = "migration" }
 rand = "0.8"
 rust_decimal = "1.43.0"
 sea-orm = { version = "1.1", features = ["sqlx-postgres", "runtime-tokio-rustls", "macros", "with-chrono", "with-json", "with-uuid", "with-rust_decimal"] }
