@@ -9,6 +9,7 @@ const props = defineProps<{
   answers?: Record<number, string>
   showAnswers?: boolean
   showAnswersInPrint?: boolean
+  focusedQuestionId?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -16,6 +17,7 @@ const emit = defineEmits<{
   (e: 'toggle-bookmark', question: PracticeQuestion): void
   (e: 'toggle-wrong-book', question: PracticeQuestion): void
   (e: 'attempt-answer'): void
+  (e: 'focus-question', questionId: number): void
 }>()
 
 interface LabeledParagraph {
@@ -31,6 +33,17 @@ function jumpToParagraph(label: string) {
   highlightedLabel.value = label
   const el = document.getElementById(`cet-lr-para-${props.item.item_id}-${label}`)
   el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
+function handleQuestionFocus(qId: number) {
+  if (props.mode === 'practice') {
+    emit('focus-question', qId)
+  }
+}
+
+function handleSelectChange(qId: number, val: string | undefined) {
+  emit('focus-question', qId)
+  emit('answer', qId, val ?? '')
 }
 </script>
 
@@ -79,12 +92,23 @@ function jumpToParagraph(label: string) {
         :key="q.id"
         class="cet-lr-statement"
         :class="{
+          'is-focused': mode === 'practice' && focusedQuestionId === q.id,
           'is-review-correct': mode === 'review' && q.is_correct === true,
           'is-review-wrong': mode === 'review' && q.is_correct === false,
         }"
+        @click="handleQuestionFocus(q.id)"
       >
         <div class="statement-main">
-          <span class="statement-no">{{ q.display_no ?? q.order_in_group }}.</span>
+          <span
+            class="statement-no"
+            :class="{
+              'is-interactive': mode === 'practice',
+              'is-focused': mode === 'practice' && focusedQuestionId === q.id,
+            }"
+            :title="mode === 'practice' ? '点击定位键盘答题焦点' : undefined"
+          >
+            {{ q.display_no ?? q.order_in_group }}.
+          </span>
           <span class="statement-text">{{ q.stem }}</span>
 
           <!-- Browse Mode: Authentic blank slot or answer badge -->
@@ -127,7 +151,7 @@ function jumpToParagraph(label: string) {
             clearable
             class="no-print"
             style="width: 82px; flex-shrink: 0"
-            @change="(val: string | undefined) => emit('answer', q.id, val ?? '')"
+            @change="(val: string | undefined) => handleSelectChange(q.id, val)"
           >
             <el-option v-for="lbl in paragraphLabels" :key="lbl" :label="lbl" :value="lbl" />
           </el-select>
@@ -255,6 +279,11 @@ function jumpToParagraph(label: string) {
   padding: 6px 8px;
   border-radius: 6px;
   break-inside: avoid;
+  transition: background-color 0.15s ease;
+}
+
+.cet-lr-statement.is-focused {
+  background-color: color-mix(in srgb, var(--el-color-primary) 5%, transparent);
 }
 
 .cet-lr-statement.is-review-correct {
@@ -276,9 +305,44 @@ function jumpToParagraph(label: string) {
 }
 
 .statement-no {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-weight: 700;
-  min-width: 26px;
+  min-width: 28px;
+  padding: 0 4px;
+  border-radius: 5px;
   flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.statement-no.is-interactive {
+  cursor: pointer;
+}
+
+.statement-no.is-interactive:hover:not(.is-focused) {
+  background-color: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+
+.statement-no.is-focused {
+  background-color: var(--el-color-primary);
+  color: #fff;
+  box-shadow: 0 0 0 2.5px var(--el-color-primary-light-7);
+}
+
+.statement-no.is-focused::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--el-color-primary);
 }
 
 .statement-text {
@@ -309,6 +373,17 @@ function jumpToParagraph(label: string) {
   .cet-lr-statement {
     padding: 3px 0;
     background: transparent !important;
+  }
+
+  .statement-no.is-focused {
+    background: transparent !important;
+    color: #111 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  .statement-no.is-focused::before {
+    display: none !important;
   }
 }
 </style>

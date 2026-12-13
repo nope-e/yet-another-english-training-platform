@@ -6,12 +6,18 @@ import { formatQuestionRange, getPartKeyForGroup, getSectionMeta } from '@/utils
 
 const props = defineProps<{
   activeItem: PracticeSessionItem | null
+  focusedQuestionId?: number | null
+  focusedQuestionNo?: string | number | null
+  autoNext?: boolean
+  showKeyboardControls?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'jump-question', questionId: number, itemId: number): void
   (e: 'jump-element', elementId: string): void
   (e: 'play-listening', item: PracticeSessionItem): void
+  (e: 'update:autoNext', val: boolean): void
+  (e: 'focus-jump'): void
 }>()
 
 const partTitle = computed(() => {
@@ -96,13 +102,42 @@ const lrLabels = computed<string[]>(() => {
             v-for="q in activeItem.questions"
             :key="q.id"
             size="small"
-            text
-            bg
+            :type="focusedQuestionId === q.id ? 'primary' : 'default'"
+            :text="focusedQuestionId !== q.id"
+            :bg="focusedQuestionId !== q.id"
             class="mini-jump-btn"
             @click="emit('jump-question', q.id, activeItem.item_id)"
           >
             {{ q.display_no ?? q.order_in_group }}
           </el-button>
+        </template>
+
+        <!-- Practice keyboard answering status & auto-next toggle -->
+        <template v-if="showKeyboardControls">
+          <el-divider direction="vertical" />
+          <el-tooltip
+            content="键盘答题（批注模式下也可用）：直接按选项字母作答 · ↑↓/←→ 或 Tab 切换题号 · Esc / Backspace 清除"
+            placement="bottom"
+          >
+            <el-tag
+              v-if="focusedQuestionNo != null"
+              size="small"
+              type="primary"
+              effect="light"
+              class="kbd-focus-badge"
+              @click="emit('focus-jump')"
+            >
+              焦点 Q{{ focusedQuestionNo }}
+            </el-tag>
+          </el-tooltip>
+          <label class="auto-next-toggle" title="按键作答后自动跳至下一题">
+            <span class="auto-next-label">自动下一题</span>
+            <el-switch
+              :model-value="autoNext !== false"
+              size="small"
+              @change="(v: string | number | boolean) => emit('update:autoNext', Boolean(v))"
+            />
+          </label>
         </template>
       </el-space>
     </div>
@@ -135,5 +170,24 @@ const lrLabels = computed<string[]>(() => {
   min-width: 24px;
   margin-left: 0 !important;
   font-size: 12px;
+}
+
+.kbd-focus-badge {
+  cursor: pointer;
+  font-weight: 600;
+  user-select: none;
+}
+
+.auto-next-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.auto-next-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

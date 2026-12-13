@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, nextTick, ref, watch } from 'vue'
+import { ElMessage, type ScrollbarInstance } from 'element-plus'
 import { Check, CopyDocument, Flag, Search } from '@element-plus/icons-vue'
 import type { ExamType, PracticeSessionItem } from '@/types'
 import {
@@ -15,6 +15,7 @@ const props = defineProps<{
   examType: ExamType
   mode: 'browse' | 'practice' | 'review'
   activeGroupId?: number | null
+  focusedQuestionId?: number | null
   answers?: Record<number, string>
   flaggedIds?: Set<number>
   showAnswers?: boolean
@@ -30,6 +31,50 @@ const emit = defineEmits<{
 const navTab = ref<'groups' | 'questions' | 'answers'>('groups')
 const searchKeyword = ref('')
 const selectedPart = ref<'all' | CetPartKey>('all')
+const scrollbarRef = ref<ScrollbarInstance | null>(null)
+
+function ensureActiveVisibleInNav() {
+  const wrap = scrollbarRef.value?.wrapRef
+  if (!wrap) return
+
+  let target: HTMLElement | null = null
+  if (navTab.value === 'groups') {
+    if (props.activeGroupId != null) {
+      target = wrap.querySelector<HTMLElement>(`[data-nav-group-id="${props.activeGroupId}"]`)
+    }
+  } else if (navTab.value === 'questions') {
+    if (props.focusedQuestionId != null) {
+      target = wrap.querySelector<HTMLElement>(`[data-nav-question-id="${props.focusedQuestionId}"]`)
+    }
+    if (!target && props.activeGroupId != null) {
+      target = wrap.querySelector<HTMLElement>(`[data-nav-sheet-group-id="${props.activeGroupId}"]`)
+    }
+  } else if (navTab.value === 'answers' && props.activeGroupId != null) {
+    target = wrap.querySelector<HTMLElement>(`[data-nav-answer-group-id="${props.activeGroupId}"]`)
+  }
+
+  if (!target) return
+
+  const wrapRect = wrap.getBoundingClientRect()
+  if (wrapRect.height <= 0) return
+  const elRect = target.getBoundingClientRect()
+  const pad = 20
+
+  if (elRect.top < wrapRect.top + pad) {
+    const delta = elRect.top - (wrapRect.top + pad)
+    wrap.scrollTo({ top: Math.max(0, wrap.scrollTop + delta), behavior: 'smooth' })
+  } else if (elRect.bottom > wrapRect.bottom - pad) {
+    const delta = elRect.bottom - (wrapRect.bottom - pad)
+    wrap.scrollTo({ top: wrap.scrollTop + delta, behavior: 'smooth' })
+  }
+}
+
+watch(
+  () => [props.activeGroupId, props.focusedQuestionId, navTab.value],
+  () => {
+    nextTick(ensureActiveVisibleInNav)
+  },
+)
 
 const navTabOptions = computed(() =>
   props.mode === 'browse'
@@ -290,7 +335,7 @@ async function copyAllAnswers() {
 
     <!-- Scrollable Outline / Question Sheet -->
     <div class="nav-scroll-wrap">
-      <el-scrollbar class="nav-scroll">
+      <el-scrollbar ref="scrollbarRef" class="nav-scroll">
       <!-- Tab 1: Hierarchical Group Finder -->
       <div v-if="navTab === 'groups'" class="group-outline">
         <div v-for="part in filteredParts" :key="part.key" class="outline-part">
@@ -311,6 +356,7 @@ async function copyAllAnswers() {
             <div
               v-for="(item, idx) in sec.items"
               :key="item.item_id"
+              :data-nav-group-id="item.item_id"
               class="outline-group-item"
               :class="{
                 'is-active': activeGroupId === item.item_id,
@@ -371,7 +417,12 @@ async function copyAllAnswers() {
             :key="sec.key"
             class="sheet-sec"
           >
-            <div v-for="(item, idx) in sec.items" :key="item.item_id" class="sheet-group">
+            <div
+              v-for="(item, idx) in sec.items"
+              :key="item.item_id"
+              :data-nav-sheet-group-id="item.item_id"
+              class="sheet-group"
+            >
               <div class="sheet-group-label" @click="emit('jump-group', item.item_id)">
                 {{ formatGroupNavTitle(item, idx) }}
               </div>
@@ -379,6 +430,7 @@ async function copyAllAnswers() {
                 <el-button
                   v-for="q in item.questions"
                   :key="q.id"
+                  :data-nav-question-id="q.id"
                   size="small"
                   :type="questionChipType(q)"
                   :plain="
@@ -390,6 +442,7 @@ async function copyAllAnswers() {
                       !flaggedIds?.has(q.id))
                   "
                   class="sheet-q-btn"
+                  :class="{ 'is-focused': mode === 'practice' && focusedQuestionId === q.id }"
                   @click="emit('jump-question', q.id, item.item_id)"
                 >
                   <el-icon v-if="mode === 'practice' && flaggedIds?.has(q.id)" :size="11" style="margin-right: 1px">
@@ -430,7 +483,12 @@ async function copyAllAnswers() {
             {{ part.roman }} {{ part.chineseTitle }}
           </div>
           <div v-for="sec in part.sections" :key="sec.key" class="sheet-sec">
-            <div v-for="(item, idx) in sec.items" :key="item.item_id" class="sheet-group">
+            <div
+              v-for="(item, idx) in sec.items"
+              :key="item.item_id"
+              :data-nav-answer-group-id="item.item_id"
+              class="sheet-group"
+            >
               <div class="sheet-group-label" @click="emit('jump-group', item.item_id)">
                 {{ formatGroupNavTitle(item, idx) }}
               </div>
@@ -664,6 +722,11 @@ async function copyAllAnswers() {
   min-width: 34px;
   padding: 0 6px;
   margin-left: 0 !important;
+}
+
+.sheet-q-btn.is-focused {
+  box-shadow: 0 0 0 2px var(--el-color-primary);
+  font-weight: 700;
 }
 
 .answer-overview {

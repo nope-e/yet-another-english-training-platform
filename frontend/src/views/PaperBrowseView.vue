@@ -38,11 +38,14 @@ const pdfDialogVisible = ref(false)
 
 // Shared floating audio state
 const audioItem = ref<PracticeSessionItem | null>(null)
+const audioMode = ref<'full' | 'section'>('full')
+const listeningVisible = ref(false)
 const audioSec = ref(0)
 const playRequest = ref<{
   itemId: number
   start: number
   end?: number | null
+  mode?: 'full' | 'section'
   nonce: number
 } | null>(null)
 
@@ -57,12 +60,28 @@ const activeItem = computed(
   () => paper.value?.items.find((i) => i.item_id === activeGroupId.value) ?? null,
 )
 
+const activeAudioItemId = computed(() => {
+  if (!audioItem.value) return null
+  if (audioMode.value === 'section') return audioItem.value.item_id
+  const matched = paper.value?.items.find(
+    (i) =>
+      i.group_type === 'listening' &&
+      i.audio_url === audioItem.value?.audio_url &&
+      i.audio_start_sec != null &&
+      i.audio_end_sec != null &&
+      audioSec.value >= i.audio_start_sec &&
+      audioSec.value <= i.audio_end_sec,
+  )
+  return matched?.item_id ?? audioItem.value.item_id
+})
+
 async function fetchPaper() {
   loading.value = true
   try {
     const data = await papersApi.preview(paperId.value)
     paper.value = data
     activeGroupId.value = data.items[0]?.item_id ?? null
+    audioMode.value = 'full'
     audioItem.value = data.items.find((i) => i.group_type === 'listening' && i.audio_url) ?? null
   } finally {
     loading.value = false
@@ -100,13 +119,31 @@ function handlePlayAudio(payload: {
   start: number
   end?: number | null
 }) {
+  audioMode.value = 'section'
   audioItem.value = payload.item
   playRequest.value = {
     itemId: payload.item.item_id,
     start: payload.start,
     end: payload.end ?? null,
+    mode: 'section',
     nonce: Date.now(),
   }
+}
+
+function handlePlayFullAudio(item: PracticeSessionItem) {
+  audioMode.value = 'full'
+  audioItem.value = item
+  playRequest.value = {
+    itemId: item.item_id,
+    start: 0,
+    end: null,
+    mode: 'full',
+    nonce: Date.now(),
+  }
+}
+
+function handleReturnFullAudio() {
+  audioMode.value = 'full'
 }
 
 function handlePlayListeningGroup(item: PracticeSessionItem) {
@@ -290,20 +327,25 @@ onMounted(fetchPaper)
           :show-listening-stems="showListeningStems"
           :show-answers="showAnswers"
           :print-options="printOptions"
-          :active-audio-item-id="audioItem?.item_id ?? null"
+          :active-audio-item-id="activeAudioItemId"
           :active-audio-sec="audioSec"
           :ink-key="`paper:${paper.id}`"
           @attempt-answer="handleAttemptAnswer"
           @active-group-change="(id) => (activeGroupId = id)"
           @play-audio="handlePlayAudio"
+          @play-full-audio="handlePlayFullAudio"
+          @listening-visible-change="(v) => (listeningVisible = v)"
         />
       </main>
     </div>
 
     <CetFloatingAudioBar
       :item="audioItem"
+      :mode="audioMode"
+      :visible="listeningVisible"
       :request-play="playRequest"
       @timeupdate="(p) => (audioSec = p.sec)"
+      @return-full="handleReturnFullAudio"
     />
 
     <el-drawer

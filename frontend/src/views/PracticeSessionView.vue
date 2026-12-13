@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Check, Menu, Printer, Timer } from '@element-plus/icons-vue'
@@ -8,6 +8,8 @@ import { usePracticeStore } from '@/stores/practice'
 import { usePaperZoomStore } from '@/stores/paperZoom'
 import { PRACTICE_MODE_LABELS, type PracticeQuestion, type PracticeSessionItem, type SessionDetail } from '@/types'
 import {
+  buildCetHierarchy,
+  getPartKeyForGroup,
   triggerVectorPdfExport,
   type CetPartKey,
   type CetPrintOptions,
@@ -28,16 +30,26 @@ const paperZoom = usePaperZoomStore()
 
 const submitting = ref(false)
 const activeGroupId = ref<number | null>(null)
+const focusedQuestionId = ref<number | null>(null)
+const AUTO_NEXT_STORAGE_KEY = 'cet_practice_auto_next'
+const autoNext = ref<boolean>(localStorage.getItem(AUTO_NEXT_STORAGE_KEY) !== 'false')
 const mobileNavVisible = ref(false)
 const pdfDialogVisible = ref(false)
 let clockInterval: ReturnType<typeof setInterval> | null = null
 
+watch(autoNext, (val) => {
+  localStorage.setItem(AUTO_NEXT_STORAGE_KEY, String(val))
+})
+
 const audioItem = ref<PracticeSessionItem | null>(null)
+const audioMode = ref<'full' | 'section'>('full')
+const listeningVisible = ref(false)
 const audioSec = ref(0)
 const playRequest = ref<{
   itemId: number
   start: number
   end?: number | null
+  mode?: 'full' | 'section'
   nonce: number
 } | null>(null)
 
@@ -57,6 +69,209 @@ const paperTitle = computed(
 const activeItem = computed(
   () => store.session?.items.find((i) => i.item_id === activeGroupId.value) ?? null,
 )
+
+interface AnswerableQuestionEntry {
+  question: PracticeQuestion
+  item: PracticeSessionItem
+  displayNo: number
+  validLabels: Map<string, string>
+}
+
+const answerableQuestions = computed<AnswerableQuestionEntry[]>(() => {
+  const s = store.session
+  if (!s) return []
+  const parts = buildCetHierarchy(s.items, s.exam_type)
+  const list: AnswerableQuestionEntry[] = []
+
+  for (const part of parts) {
+    for (const sec of part.sections) {
+      for (const item of sec.items) {
+        if (item.status === 'completed') continue
+        if (item.group_type === 'writing' || item.group_type === 'translation') continue
+
+        for (const q of item.questions) {
+          const validLabels = new Map<string, string>()
+          if (item.group_type === 'banked_cloze') {
+            const wb: { label: string }[] = item.content?.word_bank || []
+            for (const w of wb) {
+              if (w.label) validLabels.set(w.label.toUpperCase(), w.label)
+            }
+          } else if (item.group_type === 'long_reading') {
+            const paras: { label: string }[] = item.content?.paragraphs || []
+            for (const p of paras) {
+              if (p.label) validLabels.set(p.label.toUpperCase(), p.label)
+            }
+          } else {
+            for (const opt of q.options || []) {
+              if (opt.label) validLabels.set(opt.label.toUpperCase(), opt.label)
+            }
+          }
+
+          list.push({
+            question: q,
+            item,
+            displayNo: q.display_no ?? q.order_in_group,
+            validLabels,
+          })
+        }
+      }
+    }
+  }
+  return list
+})
+
+const focusedEntry = computed<AnswerableQuestionEntry | null>(() => {
+  if (focusedQuestionId.value == null) return null
+  return answerableQuestions.value.find((e) => e.question.id === focusedQuestionId.value) ?? null
+})
+
+const focusedQuestionNo = computed<number | null>(() => focusedEntry.value?.displayNo ?? null)
+
+watch(
+  answerableQuestions,
+  (list) => {
+    if (list.length === 0) {
+      focusedQuestionId.value = null
+      return
+    }
+    if (focusedQuestionId.value == null || !list.some((e) => e.question.id === focusedQuestionId.value)) {
+      focusedQuestionId.value = list[0]!.question.id
+    }
+  },
+  { immediate: true },
+)
+
+function ensureQuestionVisible(questionId: number, forceCenter = false) {
+  const el = document.getElementById(`cet-q-${questionId}`)
+  if (!el) return
+  if (forceCenter) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    return
+  }
+  const rect = el.getBoundingClientRect()
+  if (rect.top < 110 || rect.bottom > window.innerHeight - 90) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+}
+
+function setFocusedQuestion(questionId: number) {
+  const entry = answerableQuestions.value.find((e) => e.question.id === questionId)
+  if (entry) {
+    focusedQuestionId.value = entry.question.id
+    activeGroupId.value = entry.item.item_id
+  }
+}
+
+function moveFocusBy(delta: number) {
+  const list = answerableQuestions.value
+  if (list.length === 0) return
+  const curIdx = list.findIndex((e) => e.question.id === focusedQuestionId.value)
+  let nextIdx: number
+  if (curIdx < 0) {
+    nextIdx = delta >= 0 ? 0 : list.length - 1
+  } else {
+    nextIdx = Math.max(0, Math.min(list.length - 1, curIdx + delta))
+  }
+  const next = list[nextIdx]!
+  focusedQuestionId.value = next.question.id
+  activeGroupId.value = next.item.item_id
+  ensureQuestionVisible(next.question.id)
+}
+
+function jumpToFocusedQuestion() {
+  if (focusedQuestionId.value != null) {
+    ensureQuestionVisible(focusedQuestionId.value, true)
+  }
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  if (!el) return false
+  if (el.isContentEditable) return true
+  const tag = el.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  return Boolean(el.closest('input, textarea, select, [contenteditable="true"]'))
+}
+
+function hasBlockingModal(): boolean {
+  if (pdfDialogVisible.value || mobileNavVisible.value) return true
+  return Boolean(document.querySelector('.el-overlay.is-message-box'))
+}
+
+function handleKeyboardAnswering(e: KeyboardEvent) {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+  if (!store.session || store.session.status !== 'in_progress') return
+  if (answerableQuestions.value.length === 0) return
+  if (hasBlockingModal() || isEditableElement(e.target)) return
+
+  if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+    e.preventDefault()
+    moveFocusBy(1)
+    return
+  }
+
+  if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+    e.preventDefault()
+    moveFocusBy(-1)
+    return
+  }
+
+  if (e.key === 'Tab') {
+    e.preventDefault()
+    moveFocusBy(e.shiftKey ? -1 : 1)
+    return
+  }
+
+  if (e.key === 'Backspace' || e.key === 'Delete') {
+    if (focusedEntry.value) {
+      e.preventDefault()
+      store.setAnswer(focusedEntry.value.question.id, '')
+    }
+    return
+  }
+
+  if (e.key === 'Escape') {
+    if (focusedEntry.value && store.answers[focusedEntry.value.question.id]) {
+      e.preventDefault()
+      e.stopPropagation()
+      store.setAnswer(focusedEntry.value.question.id, '')
+    }
+    return
+  }
+
+  if (/^[a-zA-Z]$/.test(e.key)) {
+    const entry = focusedEntry.value ?? answerableQuestions.value[0]
+    if (!entry) return
+    const canonical = entry.validLabels.get(e.key.toUpperCase())
+    if (!canonical) return
+
+    e.preventDefault()
+    focusedQuestionId.value = entry.question.id
+    activeGroupId.value = entry.item.item_id
+    store.setAnswer(entry.question.id, canonical)
+
+    if (autoNext.value) {
+      moveFocusBy(1)
+    } else {
+      ensureQuestionVisible(entry.question.id)
+    }
+  }
+}
+
+const activeAudioItemId = computed(() => {
+  if (!audioItem.value) return null
+  if (audioMode.value === 'section') return audioItem.value.item_id
+  const matched = store.session?.items.find(
+    (i) =>
+      i.group_type === 'listening' &&
+      i.audio_url === audioItem.value?.audio_url &&
+      i.audio_start_sec != null &&
+      i.audio_end_sec != null &&
+      audioSec.value >= i.audio_start_sec &&
+      audioSec.value <= i.audio_end_sec,
+  )
+  return matched?.item_id ?? audioItem.value.item_id
+})
 
 const timerText = computed(() => {
   const s = store.session
@@ -89,11 +304,16 @@ function scrollToElement(id: string) {
 
 function jumpToGroup(itemId: number) {
   activeGroupId.value = itemId
+  const firstInGroup = answerableQuestions.value.find((e) => e.item.item_id === itemId)
+  if (firstInGroup) {
+    focusedQuestionId.value = firstInGroup.question.id
+  }
   scrollToElement(`cet-group-${itemId}`)
 }
 
 function jumpToQuestion(questionId: number, itemId: number) {
   activeGroupId.value = itemId
+  setFocusedQuestion(questionId)
   const qEl = document.getElementById(`cet-q-${questionId}`)
   if (qEl) {
     qEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -104,6 +324,12 @@ function jumpToQuestion(questionId: number, itemId: number) {
 }
 
 function jumpToPart(partKey: CetPartKey) {
+  const firstInPart = answerableQuestions.value.find(
+    (e) => getPartKeyForGroup(e.item.group_type) === partKey,
+  )
+  if (firstInPart) {
+    focusedQuestionId.value = firstInPart.question.id
+  }
   scrollToElement(`cet-part-${partKey}`)
 }
 
@@ -112,13 +338,31 @@ function handlePlayAudio(payload: {
   start: number
   end?: number | null
 }) {
+  audioMode.value = 'section'
   audioItem.value = payload.item
   playRequest.value = {
     itemId: payload.item.item_id,
     start: payload.start,
     end: payload.end ?? null,
+    mode: 'section',
     nonce: Date.now(),
   }
+}
+
+function handlePlayFullAudio(item: PracticeSessionItem) {
+  audioMode.value = 'full'
+  audioItem.value = item
+  playRequest.value = {
+    itemId: item.item_id,
+    start: 0,
+    end: null,
+    mode: 'full',
+    nonce: Date.now(),
+  }
+}
+
+function handleReturnFullAudio() {
+  audioMode.value = 'full'
 }
 
 function handlePlayListeningGroup(item: PracticeSessionItem) {
@@ -193,12 +437,14 @@ async function handleExportPdf() {
 }
 
 onMounted(async () => {
+  window.addEventListener('keydown', handleKeyboardAnswering, true)
   const detail = await store.loadSession(sessionId.value)
   if (detail.status === 'submitted') {
     router.replace(`/practice/${detail.id}/report`)
     return
   }
   activeGroupId.value = detail.items[0]?.item_id ?? null
+  audioMode.value = 'full'
   audioItem.value = detail.items.find((i) => i.group_type === 'listening' && i.audio_url) ?? null
 
   clockInterval = setInterval(() => {
@@ -209,6 +455,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeyboardAnswering, true)
   if (clockInterval) clearInterval(clockInterval)
   void store.flushSave()
 })
@@ -286,9 +533,15 @@ onBeforeUnmount(() => {
     <CetContextSubBar
       v-if="store.session"
       :active-item="activeItem"
+      :focused-question-id="focusedQuestionId"
+      :focused-question-no="focusedQuestionNo"
+      :auto-next="autoNext"
+      :show-keyboard-controls="answerableQuestions.length > 0"
       @jump-question="jumpToQuestion"
       @jump-element="scrollToElement"
       @play-listening="handlePlayListeningGroup"
+      @update:auto-next="(v) => (autoNext = v)"
+      @focus-jump="jumpToFocusedQuestion"
     />
 
     <!-- Continuous Scrollable CET Paper + Sticky Quick Group Navigator -->
@@ -303,6 +556,7 @@ onBeforeUnmount(() => {
           :exam-type="store.session.exam_type"
           mode="practice"
           :active-group-id="activeGroupId"
+          :focused-question-id="focusedQuestionId"
           :answers="store.answers"
           :flagged-ids="store.flaggedIds"
           @jump-group="jumpToGroup"
@@ -323,11 +577,13 @@ onBeforeUnmount(() => {
           :flagged-ids="store.flaggedIds"
           :strict-mock="store.session.is_timed && store.session.mode === 'full_paper'"
           :print-options="printOptions"
-          :active-audio-item-id="audioItem?.item_id ?? null"
+          :active-audio-item-id="activeAudioItemId"
           :active-audio-sec="audioSec"
           :allow-group-submit="!store.session.is_timed"
           :submitting-item-id="store.submittingItemId"
           :ink-key="`session:${store.session.id}`"
+          :focused-question-id="focusedQuestionId"
+          :auto-next="autoNext"
           @answer="(qid, val) => store.setAnswer(qid, val)"
           @toggle-flag="(qid) => store.toggleFlag(qid)"
           @toggle-bookmark="toggleBookmark"
@@ -336,6 +592,9 @@ onBeforeUnmount(() => {
           @submit-group="handleSubmitGroup"
           @active-group-change="(id) => (activeGroupId = id)"
           @play-audio="handlePlayAudio"
+          @play-full-audio="handlePlayFullAudio"
+          @listening-visible-change="(v) => (listeningVisible = v)"
+          @focus-question="setFocusedQuestion"
         />
 
         <el-card shadow="never" class="bottom-submit-card no-print">
@@ -356,9 +615,12 @@ onBeforeUnmount(() => {
 
     <CetFloatingAudioBar
       :item="audioItem"
+      :mode="audioMode"
+      :visible="listeningVisible"
       :strict-mock="Boolean(store.session?.is_timed && store.session?.mode === 'full_paper')"
       :request-play="playRequest"
       @timeupdate="(p) => (audioSec = p.sec)"
+      @return-full="handleReturnFullAudio"
     />
 
     <el-drawer
@@ -374,6 +636,7 @@ onBeforeUnmount(() => {
         :exam-type="store.session.exam_type"
         mode="practice"
         :active-group-id="activeGroupId"
+        :focused-question-id="focusedQuestionId"
         :answers="store.answers"
         :flagged-ids="store.flaggedIds"
         @jump-group="jumpToGroup"

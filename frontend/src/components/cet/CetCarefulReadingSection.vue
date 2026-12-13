@@ -11,6 +11,7 @@ const props = defineProps<{
   flaggedIds?: Set<number>
   showAnswers?: boolean
   showAnswersInPrint?: boolean
+  focusedQuestionId?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -19,6 +20,7 @@ const emit = defineEmits<{
   (e: 'toggle-bookmark', question: PracticeQuestion): void
   (e: 'toggle-wrong-book', question: PracticeQuestion): void
   (e: 'attempt-answer'): void
+  (e: 'focus-question', questionId: number): void
 }>()
 
 const paragraphs = computed<string[]>(() => props.item.content?.paragraphs || [])
@@ -32,12 +34,19 @@ function isTwoColumn(options: OptionItem[] | null): boolean {
   return options.every((o) => o.text.length <= 32)
 }
 
+function handleQuestionFocus(qId: number) {
+  if (props.mode === 'practice') {
+    emit('focus-question', qId)
+  }
+}
+
 function handleOptionClick(qId: number, label: string) {
   if (props.mode === 'browse') {
     emit('attempt-answer')
     return
   }
   if (props.mode === 'practice') {
+    emit('focus-question', qId)
     const current = props.answers?.[qId]
     emit('answer', qId, current === label ? '' : label)
   }
@@ -66,13 +75,24 @@ function handleOptionClick(qId: number, label: string) {
         :key="q.id"
         class="cet-cr-qblock"
         :class="{
+          'is-focused': mode === 'practice' && focusedQuestionId === q.id,
           'is-review-correct': mode === 'review' && q.is_correct === true,
           'is-review-wrong': mode === 'review' && q.is_correct === false,
         }"
+        @click="handleQuestionFocus(q.id)"
       >
         <div class="cr-q-header">
           <div class="cr-q-stem">
-            <span class="cr-q-no">{{ q.display_no ?? q.order_in_group }}.</span>
+            <span
+              class="cr-q-no"
+              :class="{
+                'is-interactive': mode === 'practice',
+                'is-focused': mode === 'practice' && focusedQuestionId === q.id,
+              }"
+              :title="mode === 'practice' ? '点击定位键盘答题焦点' : undefined"
+            >
+              {{ q.display_no ?? q.order_in_group }}.
+            </span>
             <span>{{ q.stem }}</span>
           </div>
 
@@ -222,6 +242,11 @@ function handleOptionClick(qId: number, label: string) {
   padding: 6px 8px;
   border-radius: 6px;
   break-inside: avoid;
+  transition: background-color 0.15s ease;
+}
+
+.cet-cr-qblock.is-focused {
+  background-color: color-mix(in srgb, var(--el-color-primary) 5%, transparent);
 }
 
 .cet-cr-qblock.is-review-correct {
@@ -249,7 +274,42 @@ function handleOptionClick(qId: number, label: string) {
 }
 
 .cr-q-no {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   margin-right: 6px;
+  padding: 0 4px;
+  border-radius: 5px;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cr-q-no.is-interactive {
+  cursor: pointer;
+}
+
+.cr-q-no.is-interactive:hover:not(.is-focused) {
+  background-color: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+
+.cr-q-no.is-focused {
+  background-color: var(--el-color-primary);
+  color: #fff;
+  box-shadow: 0 0 0 2.5px var(--el-color-primary-light-7);
+}
+
+.cr-q-no.is-focused::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--el-color-primary);
 }
 
 .cr-options {
@@ -348,6 +408,17 @@ function handleOptionClick(qId: number, label: string) {
   .cet-cr-qblock {
     padding: 3px 0;
     background: transparent !important;
+  }
+
+  .cr-q-no.is-focused {
+    background: transparent !important;
+    color: #111 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  .cr-q-no.is-focused::before {
+    display: none !important;
   }
 
   .cr-option {

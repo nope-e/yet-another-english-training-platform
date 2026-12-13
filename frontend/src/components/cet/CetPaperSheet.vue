@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Headset, VideoPlay } from '@element-plus/icons-vue'
 import type { ExamType, PracticeQuestion, PracticeSessionItem, SessionDetail } from '@/types'
-import { buildCetHierarchy, type CetPrintOptions } from '@/utils/cetPaper'
+import { buildCetHierarchy, type CetPartNode, type CetPrintOptions } from '@/utils/cetPaper'
 import { usePaperZoomStore } from '@/stores/paperZoom'
 import CetSubjectiveSection from './CetSubjectiveSection.vue'
 import CetListeningSection from './CetListeningSection.vue'
@@ -32,6 +33,8 @@ const props = defineProps<{
   submittingItemId?: number | null
   zoom?: number
   inkKey?: string
+  focusedQuestionId?: number | null
+  autoNext?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -43,7 +46,10 @@ const emit = defineEmits<{
   (e: 'attempt-answer'): void
   (e: 'active-group-change', itemId: number): void
   (e: 'play-audio', payload: { item: PracticeSessionItem; start: number; end?: number | null }): void
+  (e: 'play-full-audio', item: PracticeSessionItem): void
+  (e: 'listening-visible-change', visible: boolean): void
   (e: 'submit-group', itemId: number): void
+  (e: 'focus-question', questionId: number): void
 }>()
 
 function resolveItemMode(item: PracticeSessionItem): 'browse' | 'practice' | 'review' {
@@ -77,38 +83,139 @@ const effectiveShowListeningStems = computed(() => {
   return Boolean(props.showListeningStems || props.printOptions?.includeListeningStems)
 })
 
-let observer: IntersectionObserver | null = null
+const sheetRef = ref<HTMLElement | null>(null)
+let listeningObserver: IntersectionObserver | null = null
+let scrollRafId: number | null = null
+let lastEmittedGroupId: number | null = null
 
-function setupScrollSpy() {
-  if (observer) {
-    observer.disconnect()
-    observer = null
-  }
-  const nodes = document.querySelectorAll<HTMLElement>('[data-cet-group-id]')
-  if (nodes.length === 0) return
+function getPartAudioItem(part: CetPartNode): PracticeSessionItem | null {
+  return part.items.find((i) => i.group_type === 'listening' && Boolean(i.audio_url)) ?? null
+}
 
-  observer = new IntersectionObserver(
-    (entries) => {
-      const visible = entries
-        .filter((e) => e.isIntersecting)
-        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
-      if (visible[0]) {
-        const id = Number(visible[0].target.getAttribute('data-cet-group-id'))
-        if (Number.isFinite(id)) {
-          emit('active-group-change', id)
+function resolveActiveGroupId(): number | null {
+  const root = sheetRef.value
+  if (!root) return null
+
+  const headerBottom = 104
+  const viewH = window.innerHeight
+
+  // In practice mode, if the focused question is comfortably visible in the viewport,
+  // keep the top context bar aligned with its group (prevents adjacent short groups from fighting).
+  if (props.mode === 'practice' && props.focusedQuestionId != null) {
+    const focusedEl = document.getElementById(`cet-q-${props.focusedQuestionId}`)
+    if (focusedEl) {
+      const qRect = focusedEl.getBoundingClientRect()
+      if (qRect.bottom > headerBottom && qRect.top < viewH - 40) {
+        const groupEl = focusedEl.closest<HTMLElement>('[data-cet-group-id]')
+        if (groupEl) {
+          const gid = Number(groupEl.getAttribute('data-cet-group-id'))
+          if (Number.isFinite(gid)) return gid
         }
       }
+    }
+  }
+
+  const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-cet-group-id]'))
+  if (nodes.length === 0) return null
+
+  const rects = nodes
+    .map((el) => ({
+      id: Number(el.getAttribute('data-cet-group-id')),
+      rect: el.getBoundingClientRect(),
+    }))
+    .filter((entry) => Number.isFinite(entry.id))
+
+  if (rects.length === 0) return null
+
+  // At the very top of the paper
+  if (rects[0]!.rect.top >= headerBottom) {
+    return rects[0]!.id
+  }
+
+  // At the very bottom of the page: pick the last visible group
+  const scrollBottom = window.scrollY + viewH
+  const docHeight = document.documentElement.scrollHeight
+  if (docHeight > viewH && scrollBottom >= docHeight - 24) {
+    for (let i = rects.length - 1; i >= 0; i--) {
+      if (rects[i]!.rect.top < viewH) {
+        return rects[i]!.id
+      }
+    }
+  }
+
+  // Reading anchor line: upper quarter below the sticky header & sub-bar
+  const anchorY = headerBottom + Math.min(140, Math.max(48, (viewH - headerBottom) * 0.25))
+
+  let bestId = rects[0]!.id
+  let bestDist = Infinity
+
+  for (const { id, rect } of rects) {
+    if (rect.top <= anchorY && rect.bottom >= anchorY) {
+      return id
+    }
+    const dist = Math.min(Math.abs(rect.top - anchorY), Math.abs(rect.bottom - anchorY))
+    if (dist < bestDist) {
+      bestDist = dist
+      bestId = id
+    }
+  }
+
+  return bestId
+}
+
+function updateActiveGroup() {
+  const id = resolveActiveGroupId()
+  if (id != null && id !== lastEmittedGroupId) {
+    lastEmittedGroupId = id
+    emit('active-group-change', id)
+  }
+}
+
+function scheduleActiveGroupUpdate() {
+  if (scrollRafId != null) return
+  scrollRafId = window.requestAnimationFrame(() => {
+    scrollRafId = null
+    updateActiveGroup()
+  })
+}
+
+function setupScrollSpy() {
+  if (listeningObserver) {
+    listeningObserver.disconnect()
+    listeningObserver = null
+  }
+
+  lastEmittedGroupId = null
+  updateActiveGroup()
+
+  const root = sheetRef.value ?? document
+  const listeningNodes = root.querySelectorAll<HTMLElement>('[data-cet-part-key="listening"]')
+  if (listeningNodes.length === 0) {
+    emit('listening-visible-change', false)
+    return
+  }
+
+  const visibleListeningEls = new Set<Element>()
+  listeningObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          visibleListeningEls.add(entry.target)
+        } else {
+          visibleListeningEls.delete(entry.target)
+        }
+      }
+      emit('listening-visible-change', visibleListeningEls.size > 0)
     },
-    {
-      rootMargin: '-110px 0px -60% 0px',
-      threshold: 0,
-    },
+    { threshold: 0 },
   )
 
-  nodes.forEach((el) => observer?.observe(el))
+  listeningNodes.forEach((el) => listeningObserver?.observe(el))
 }
 
 onMounted(() => {
+  window.addEventListener('scroll', scheduleActiveGroupUpdate, { passive: true })
+  window.addEventListener('resize', scheduleActiveGroupUpdate, { passive: true })
   nextTick(setupScrollSpy)
 })
 
@@ -119,13 +226,27 @@ watch(
   },
 )
 
+watch(
+  () => [props.focusedQuestionId, effectiveZoom.value],
+  () => {
+    nextTick(scheduleActiveGroupUpdate)
+  },
+)
+
 onBeforeUnmount(() => {
-  observer?.disconnect()
+  window.removeEventListener('scroll', scheduleActiveGroupUpdate)
+  window.removeEventListener('resize', scheduleActiveGroupUpdate)
+  if (scrollRafId != null) {
+    window.cancelAnimationFrame(scrollRafId)
+    scrollRafId = null
+  }
+  listeningObserver?.disconnect()
 })
 </script>
 
 <template>
   <article
+    ref="sheetRef"
     class="cet-paper-sheet"
     :class="{
       'cet-page-break-parts': printOptions?.pageBreakByPart,
@@ -167,6 +288,7 @@ onBeforeUnmount(() => {
       v-for="(part, pIdx) in cetParts"
       :id="`cet-part-${part.key}`"
       :key="`${part.key}-${pIdx}`"
+      :data-cet-part-key="part.key"
       class="cet-part"
       :class="{ 'is-not-first-part': pIdx > 0 }"
     >
@@ -175,6 +297,24 @@ onBeforeUnmount(() => {
         <span class="cet-part-roman">{{ part.roman }}</span>
         <span class="cet-part-name">{{ part.englishTitle }}</span>
         <span class="cet-part-time">({{ part.suggestedMinutes }} minutes)</span>
+      </div>
+
+      <div
+        v-if="part.key === 'listening' && getPartAudioItem(part)"
+        class="cet-part-listening-bar no-print"
+      >
+        <div class="cet-part-listening-info">
+          <el-icon color="var(--el-color-primary)"><Headset /></el-icon>
+          <span>完整听力音频</span>
+        </div>
+        <el-button
+          type="primary"
+          size="small"
+          :icon="VideoPlay"
+          @click="emit('play-full-audio', getPartAudioItem(part)!)"
+        >
+          完整播放
+        </el-button>
       </div>
 
       <!-- Sections inside each Part -->
@@ -231,12 +371,14 @@ onBeforeUnmount(() => {
             :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
             :is-audio-active="activeAudioItemId === item.item_id"
             :active-audio-sec="activeAudioSec"
+            :focused-question-id="focusedQuestionId"
             @answer="(qid, val) => emit('answer', qid, val)"
             @toggle-flag="(qid) => emit('toggle-flag', qid)"
             @toggle-bookmark="(q) => emit('toggle-bookmark', q)"
             @toggle-wrong-book="(q) => emit('toggle-wrong-book', q)"
             @attempt-answer="emit('attempt-answer')"
             @play-audio="(p) => emit('play-audio', p)"
+            @focus-question="(qid) => emit('focus-question', qid)"
           />
 
           <CetBankedClozeSection
@@ -246,8 +388,11 @@ onBeforeUnmount(() => {
             :answers="answers"
             :show-answers="showAnswers"
             :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
+            :focused-question-id="focusedQuestionId"
+            :auto-next="autoNext"
             @answer="(qid, val) => emit('answer', qid, val)"
             @attempt-answer="emit('attempt-answer')"
+            @focus-question="(qid) => emit('focus-question', qid)"
           />
 
           <CetLongReadingSection
@@ -257,10 +402,12 @@ onBeforeUnmount(() => {
             :answers="answers"
             :show-answers="showAnswers"
             :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
+            :focused-question-id="focusedQuestionId"
             @answer="(qid, val) => emit('answer', qid, val)"
             @toggle-bookmark="(q) => emit('toggle-bookmark', q)"
             @toggle-wrong-book="(q) => emit('toggle-wrong-book', q)"
             @attempt-answer="emit('attempt-answer')"
+            @focus-question="(qid) => emit('focus-question', qid)"
           />
 
           <CetCarefulReadingSection
@@ -272,11 +419,13 @@ onBeforeUnmount(() => {
             :flagged-ids="flaggedIds"
             :show-answers="showAnswers"
             :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
+            :focused-question-id="focusedQuestionId"
             @answer="(qid, val) => emit('answer', qid, val)"
             @toggle-flag="(qid) => emit('toggle-flag', qid)"
             @toggle-bookmark="(q) => emit('toggle-bookmark', q)"
             @toggle-wrong-book="(q) => emit('toggle-wrong-book', q)"
             @attempt-answer="emit('attempt-answer')"
+            @focus-question="(qid) => emit('focus-question', qid)"
           />
 
           <!-- Per-Group Instant Submit Bar in Free Practice -->
@@ -434,6 +583,27 @@ onBeforeUnmount(() => {
   text-align: right;
   font-weight: 700;
   font-size: 15px;
+}
+
+.cet-part-listening-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  margin: 4px 0 12px;
+  border-radius: 6px;
+  background-color: var(--el-fill-color-lighter);
+  border: 1px solid var(--el-border-color-lighter);
+}
+
+.cet-part-listening-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
 }
 
 .cet-section {

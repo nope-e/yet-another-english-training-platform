@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import type { PracticeQuestion, PracticeSessionItem } from '@/types'
 
 const props = defineProps<{
@@ -8,11 +8,14 @@ const props = defineProps<{
   answers?: Record<number, string>
   showAnswers?: boolean
   showAnswersInPrint?: boolean
+  focusedQuestionId?: number | null
+  autoNext?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'answer', questionId: number, val: string): void
   (e: 'attempt-answer'): void
+  (e: 'focus-question', questionId: number): void
 }>()
 
 interface WordBankEntry {
@@ -20,9 +23,16 @@ interface WordBankEntry {
   word: string
 }
 
-const activeQuestionId = ref<number | null>(
-  props.mode === 'practice' ? (props.item.questions[0]?.id ?? null) : null,
-)
+const activeQuestionId = computed<number | null>(() => {
+  if (props.mode !== 'practice') return null
+  if (
+    props.focusedQuestionId != null &&
+    props.item.questions.some((q) => q.id === props.focusedQuestionId)
+  ) {
+    return props.focusedQuestionId
+  }
+  return null
+})
 
 const wordBank = computed<WordBankEntry[]>(() => props.item.content?.word_bank || [])
 const wordByLabel = computed(() => {
@@ -108,7 +118,7 @@ function handleBlankClick(qId: number) {
     return
   }
   if (props.mode === 'practice') {
-    activeQuestionId.value = qId
+    emit('focus-question', qId)
   }
 }
 
@@ -118,21 +128,27 @@ function selectWord(label: string) {
     return
   }
   if (props.mode !== 'practice') return
-  const targetId = activeQuestionId.value ?? props.item.questions[0]?.id
+  const targetId =
+    activeQuestionId.value ??
+    props.item.questions.find((q) => !props.answers?.[q.id])?.id ??
+    props.item.questions[0]?.id
   if (!targetId) return
+  emit('focus-question', targetId)
   if (props.answers?.[targetId] === label) {
     emit('answer', targetId, '')
     return
   }
   emit('answer', targetId, label)
 
-  // Auto-advance to next unanswered blank
-  const curIdx = props.item.questions.findIndex((q) => q.id === targetId)
-  const next =
-    props.item.questions.slice(curIdx + 1).find((q) => !props.answers?.[q.id]) ||
-    props.item.questions[curIdx + 1]
-  if (next) {
-    activeQuestionId.value = next.id
+  if (props.autoNext !== false) {
+    // Auto-advance to next unanswered blank (or next blank)
+    const curIdx = props.item.questions.findIndex((q) => q.id === targetId)
+    const next =
+      props.item.questions.slice(curIdx + 1).find((q) => !props.answers?.[q.id]) ||
+      props.item.questions[curIdx + 1]
+    if (next) {
+      emit('focus-question', next.id)
+    }
   }
 }
 </script>
@@ -190,13 +206,18 @@ function selectWord(label: string) {
     <div v-if="mode === 'practice'" class="cet-cloze-helper no-print">
       <el-space wrap :size="8">
         <el-text size="small" type="primary" tag="b">
-          当前定位：第
-          {{
-            item.questions.find((q) => q.id === activeQuestionId)?.display_no ??
-            item.questions.find((q) => q.id === activeQuestionId)?.order_in_group ??
-            '-'
-          }}
-          空（点击下方词库填入）
+          <template v-if="activeQuestionId != null">
+            当前焦点：第
+            {{
+              item.questions.find((q) => q.id === activeQuestionId)?.display_no ??
+              item.questions.find((q) => q.id === activeQuestionId)?.order_in_group ??
+              '-'
+            }}
+            空（点击词库或按 A–O 键填入）
+          </template>
+          <template v-else>
+            点击空白处或题号定位焦点（支持直接按 A–O 键填入）
+          </template>
         </el-text>
         <el-button-group size="small">
           <el-button
@@ -210,7 +231,7 @@ function selectWord(label: string) {
                   : 'default'
             "
             :plain="activeQuestionId !== q.id"
-            @click="activeQuestionId = q.id"
+            @click="emit('focus-question', q.id)"
           >
             {{ q.display_no ?? q.order_in_group }}:{{ answers?.[q.id] || '-' }}
           </el-button>
@@ -303,6 +324,7 @@ function selectWord(label: string) {
   color: #fff;
   border-bottom-color: var(--el-color-primary);
   border-radius: 4px;
+  box-shadow: 0 0 0 2.5px var(--el-color-primary-light-7);
 }
 
 .cet-inline-blank.is-active .blank-no {
@@ -416,6 +438,7 @@ function selectWord(label: string) {
     background: transparent !important;
     color: #111 !important;
     border-bottom-color: #111 !important;
+    box-shadow: none !important;
   }
 
   .cet-word-bank-box {

@@ -14,6 +14,7 @@ const props = defineProps<{
   showAnswersInPrint?: boolean
   activeAudioSec?: number
   isAudioActive?: boolean
+  focusedQuestionId?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -23,6 +24,7 @@ const emit = defineEmits<{
   (e: 'toggle-wrong-book', question: PracticeQuestion): void
   (e: 'attempt-answer'): void
   (e: 'play-audio', payload: { item: PracticeSessionItem; start: number; end?: number | null }): void
+  (e: 'focus-question', questionId: number): void
 }>()
 
 const transcriptOpen = ref<string[]>([])
@@ -90,12 +92,19 @@ function playQuestionAudio(start: number | null, end: number | null) {
   }
 }
 
+function handleQuestionFocus(qId: number) {
+  if (props.mode === 'practice') {
+    emit('focus-question', qId)
+  }
+}
+
 function handleOptionClick(qId: number, label: string) {
   if (props.mode === 'browse') {
     emit('attempt-answer')
     return
   }
   if (props.mode === 'practice') {
+    emit('focus-question', qId)
     const current = props.answers?.[qId]
     emit('answer', qId, current === label ? '' : label)
   }
@@ -170,12 +179,23 @@ function handleOptionClick(qId: number, label: string) {
         :key="q.id"
         class="cet-question-block"
         :class="{
+          'is-focused': mode === 'practice' && focusedQuestionId === q.id,
           'is-review-correct': mode === 'review' && q.is_correct === true,
           'is-review-wrong': mode === 'review' && q.is_correct === false,
         }"
+        @click="handleQuestionFocus(q.id)"
       >
         <div class="cet-question-row">
-          <span class="cet-q-no">{{ q.display_no ?? q.order_in_group }}.</span>
+          <span
+            class="cet-q-no"
+            :class="{
+              'is-interactive': mode === 'practice',
+              'is-focused': mode === 'practice' && focusedQuestionId === q.id,
+            }"
+            :title="mode === 'practice' ? '点击定位键盘答题焦点' : undefined"
+          >
+            {{ q.display_no ?? q.order_in_group }}.
+          </span>
 
           <div class="cet-q-content">
             <div v-if="isQuestionStemVisible(q.id)" class="cet-q-stem">
@@ -405,6 +425,11 @@ function handleOptionClick(qId: number, label: string) {
   padding: 4px 6px;
   border-radius: 6px;
   break-inside: avoid;
+  transition: background-color 0.15s ease;
+}
+
+.cet-question-block.is-focused {
+  background-color: color-mix(in srgb, var(--el-color-primary) 5%, transparent);
 }
 
 .cet-question-block.is-review-correct {
@@ -422,13 +447,48 @@ function handleOptionClick(qId: number, label: string) {
 }
 
 .cet-q-no {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-family: 'Times New Roman', Georgia, serif;
   font-weight: 700;
   font-size: 15.5px;
   color: var(--cet-paper-ink);
-  min-width: 26px;
+  min-width: 28px;
+  padding: 0 4px;
+  border-radius: 5px;
   line-height: 1.58;
   flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cet-q-no.is-interactive {
+  cursor: pointer;
+}
+
+.cet-q-no.is-interactive:hover:not(.is-focused) {
+  background-color: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+
+.cet-q-no.is-focused {
+  background-color: var(--el-color-primary);
+  color: #fff;
+  box-shadow: 0 0 0 2.5px var(--el-color-primary-light-7);
+}
+
+.cet-q-no.is-focused::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--el-color-primary);
 }
 
 .cet-q-content {
@@ -545,6 +605,17 @@ function handleOptionClick(qId: number, label: string) {
   .cet-question-block {
     padding: 2px 0;
     background: transparent !important;
+  }
+
+  .cet-q-no.is-focused {
+    background: transparent !important;
+    color: #111 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  .cet-q-no.is-focused::before {
+    display: none !important;
   }
 
   .cet-option-item {
