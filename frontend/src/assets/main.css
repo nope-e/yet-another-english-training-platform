@@ -59,11 +59,14 @@ body,
 @page {
   size: A4 portrait;
   margin: 15mm 16mm 16mm 16mm;
+  background: #ffffff;
 }
 
 @media print {
   :root,
+  html,
   html.dark {
+    color-scheme: light !important;
     --cet-paper-bg: #ffffff;
     --cet-paper-border: #e4e7ed;
     --cet-paper-ink: #111111;
@@ -72,6 +75,19 @@ body,
     --cet-paper-rule: #111111;
     --cet-paper-divider: #cccccc;
     --cet-wb-bg: #ffffff;
+    --el-bg-color: #ffffff;
+    --el-bg-color-page: #ffffff;
+    --el-bg-color-overlay: #ffffff;
+    --el-fill-color-blank: #ffffff;
+    --el-fill-color-light: #f5f7fa;
+    --el-fill-color-lighter: #fafafa;
+    --el-text-color-primary: #111111;
+    --el-text-color-regular: #222222;
+    --el-text-color-secondary: #555555;
+    --el-text-color-placeholder: #888888;
+    --el-border-color: #dcdfe6;
+    --el-border-color-light: #e4e7ed;
+    --el-border-color-lighter: #ebeef5;
   }
 
   html,
@@ -81,6 +97,7 @@ body,
     min-height: 0 !important;
     overflow: visible !important;
     background: #ffffff !important;
+    background-color: #ffffff !important;
     color: #111111 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
@@ -96,15 +113,22 @@ body,
     display: none !important;
   }
 
+  .app-shell,
+  .app-main-wrap,
+  .app-main,
+  .app-content,
   .cet-workspace-shell,
   .cet-workspace-body,
   .cet-sheet-column {
     display: block !important;
     width: 100% !important;
     max-width: none !important;
+    min-height: 0 !important;
+    height: auto !important;
     margin: 0 !important;
     padding: 0 !important;
     overflow: visible !important;
     background: #ffffff !important;
+    background-color: #ffffff !important;
   }
 }

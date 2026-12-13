@@ -8,6 +8,7 @@ export interface CetPrintOptions {
   includeListeningStems: boolean
   pageBreakByPart: boolean
   includeAnswersInReport: boolean
+  includePracticeProgress?: boolean
 }
 
 export interface CetSectionNode {
@@ -200,15 +201,27 @@ export function triggerVectorPdfExport(paperTitle: string) {
   const cleanTitle = paperTitle.replace(/[\\/:*?"<>|]/g, '_').trim() || 'CET-Exam-Paper'
   document.title = cleanTitle
 
+  // Temporarily strip `dark` class so Chromium's print engine (including @page margins)
+  // never inherits `color-scheme: dark` or dark-mode Element Plus surface tokens.
+  const rootEl = document.documentElement
+  const wasDark = rootEl.classList.contains('dark')
+  if (wasDark) {
+    rootEl.classList.remove('dark')
+  }
+
+  let restored = false
   const restore = () => {
+    if (restored) return
+    restored = true
     document.title = prevTitle
+    if (wasDark) {
+      rootEl.classList.add('dark')
+    }
     window.removeEventListener('afterprint', restore)
   }
   window.addEventListener('afterprint', restore)
   window.print()
 
   // Fallback restore in case afterprint doesn't fire in some environments
-  setTimeout(() => {
-    document.title = prevTitle
-  }, 4000)
+  setTimeout(restore, 4000)
 }

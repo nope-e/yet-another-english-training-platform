@@ -58,6 +58,7 @@ const printOptions = ref<CetPrintOptions>({
   includeListeningStems: false,
   pageBreakByPart: false,
   includeAnswersInReport: false,
+  includePracticeProgress: true,
 })
 
 const sessionId = computed(() => Number(route.params.sessionId))
@@ -650,6 +651,7 @@ onBeforeUnmount(() => {
       v-model:visible="pdfDialogVisible"
       v-model:options="printOptions"
       :paper-title="paperTitle"
+      :is-practice="true"
       @confirm="handleExportPdf"
     />
 

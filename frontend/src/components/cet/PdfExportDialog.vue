@@ -8,6 +8,7 @@ const options = defineModel<CetPrintOptions>('options', { required: true })
 defineProps<{
   paperTitle: string
   isReport?: boolean
+  isPractice?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -52,6 +53,10 @@ const emit = defineEmits<{
 
         <el-form-item label="按四大板块（Part I–IV）分页">
           <el-switch v-model="options.pageBreakByPart" />
+        </el-form-item>
+
+        <el-form-item v-if="isPractice" label="导出当前作答进度">
+          <el-switch v-model="options.includePracticeProgress" />
         </el-form-item>
 
         <el-form-item v-if="isReport" label="导出作答记录与参考答案">

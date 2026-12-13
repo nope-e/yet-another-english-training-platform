@@ -236,7 +236,7 @@ function selectWord(label: string) {
           >
             <span class="blank-no">{{ seg.question.display_no ?? seg.question.order_in_group }}</span>
             <template v-if="mode === 'practice' && answers?.[seg.question.id]">
-              <span class="blank-val">
+              <span class="blank-val" :class="{ 'no-print': showAnswersInPrint === false }">
                 {{ answers[seg.question.id] }}. {{ wordByLabel[answers[seg.question.id]!] || '' }}
               </span>
             </template>
@@ -246,7 +246,7 @@ function selectWord(label: string) {
               </span>
             </template>
             <template v-else-if="mode === 'review'">
-              <span class="blank-val">
+              <span class="blank-val" :class="{ 'no-print': showAnswersInPrint === false }">
                 {{ answers?.[seg.question.id] || '未填' }}
               </span>
               <span
@@ -308,7 +308,10 @@ function selectWord(label: string) {
           class="cet-wb-cell"
           :class="{
             'is-clickable': mode === 'practice',
-            'is-used': mode === 'practice' && Boolean(usedLabelMap[wb.label]?.length),
+            'is-used':
+              mode === 'practice' &&
+              showAnswersInPrint !== false &&
+              Boolean(usedLabelMap[wb.label]?.length),
           }"
           @click="selectWord(wb.label)"
         >

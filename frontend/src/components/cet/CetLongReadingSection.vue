@@ -215,29 +215,43 @@ function handleFloatingAnswer(qId: number, val: string) {
             </span>
           </template>
 
-          <!-- Practice Mode: Element Plus Select -->
-          <el-select
-            v-else-if="mode === 'practice'"
-            :model-value="answers?.[q.id] || ''"
-            placeholder="选段"
-            size="small"
-            clearable
-            class="no-print"
-            style="width: 82px; flex-shrink: 0"
-            @change="(val: string | undefined) => handleSelectChange(q.id, val)"
-          >
-            <el-option v-for="lbl in paragraphLabels" :key="lbl" :label="lbl" :value="lbl" />
-          </el-select>
+          <!-- Practice Mode: Element Plus Select (Web) + Print Slot -->
+          <template v-else-if="mode === 'practice'">
+            <el-select
+              :model-value="answers?.[q.id] || ''"
+              placeholder="选段"
+              size="small"
+              clearable
+              class="no-print"
+              style="width: 82px; flex-shrink: 0"
+              @change="(val: string | undefined) => handleSelectChange(q.id, val)"
+            >
+              <el-option v-for="lbl in paragraphLabels" :key="lbl" :label="lbl" :value="lbl" />
+            </el-select>
+            <span class="cet-lr-blank-slot print-only-slot">
+              <template v-if="showAnswersInPrint !== false && answers?.[q.id]">
+                [ {{ answers[q.id] }} ]
+              </template>
+              <template v-else>
+                [ &nbsp;&nbsp;&nbsp; ]
+              </template>
+            </span>
+          </template>
 
           <!-- Review Mode: Tag summary -->
-          <el-space v-else :size="6" style="flex-shrink: 0" :class="{ 'no-print': showAnswersInPrint === false }">
-            <el-tag size="small" :type="q.is_correct ? 'success' : 'danger'">
-              答：{{ answers?.[q.id] || '空' }}
-            </el-tag>
-            <el-tag size="small" type="success" effect="plain">
-              正：{{ q.correct_answer }}
-            </el-tag>
-          </el-space>
+          <template v-else>
+            <el-space :size="6" style="flex-shrink: 0" :class="{ 'no-print': showAnswersInPrint === false }">
+              <el-tag size="small" :type="q.is_correct ? 'success' : 'danger'">
+                答：{{ answers?.[q.id] || '空' }}
+              </el-tag>
+              <el-tag size="small" type="success" effect="plain">
+                正：{{ q.correct_answer }}
+              </el-tag>
+            </el-space>
+            <span v-if="showAnswersInPrint === false" class="cet-lr-blank-slot print-only-slot">
+              [ &nbsp;&nbsp;&nbsp; ]
+            </span>
+          </template>
         </div>
 
         <!-- Review helper controls -->
@@ -445,6 +459,10 @@ function handleFloatingAnswer(qId: number, val: string) {
   cursor: pointer;
 }
 
+.print-only-slot {
+  display: none;
+}
+
 .statement-review-tools {
   margin-top: 4px;
   padding-left: 34px;
@@ -453,6 +471,10 @@ function handleFloatingAnswer(qId: number, val: string) {
 }
 
 @media print {
+  .print-only-slot {
+    display: inline !important;
+  }
+
   .cet-lr-para {
     padding: 0;
     background: transparent !important;

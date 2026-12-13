@@ -122,8 +122,16 @@ function handleOptionClick(qId: number, label: string) {
               'is-interactive': mode === 'practice',
               'is-browse': mode === 'browse',
               'is-selected': mode === 'practice' && answers?.[q.id] === opt.label,
+              'is-print-selected':
+                mode === 'practice' &&
+                showAnswersInPrint !== false &&
+                answers?.[q.id] === opt.label,
               'is-correct':
                 (mode === 'review' || (mode === 'browse' && showAnswers)) &&
+                opt.label === q.correct_answer,
+              'is-print-correct':
+                (mode === 'review' || (mode === 'browse' && showAnswers)) &&
+                showAnswersInPrint !== false &&
                 opt.label === q.correct_answer,
               'is-wrong':
                 mode === 'review' &&
@@ -428,9 +436,15 @@ function handleOptionClick(qId: number, label: string) {
     color: #111 !important;
   }
 
-  .cr-option.is-correct {
+  .cr-option.is-print-correct,
+  .cr-option.is-print-selected {
     font-weight: 700;
     text-decoration: underline;
+  }
+
+  .cr-option.is-print-selected::after {
+    content: ' ✓';
+    text-decoration: none;
   }
 }
 </style>

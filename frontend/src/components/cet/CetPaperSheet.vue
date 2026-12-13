@@ -83,6 +83,13 @@ const effectiveShowListeningStems = computed(() => {
   return Boolean(props.showListeningStems || props.printOptions?.includeListeningStems)
 })
 
+const effectiveShowAnswersInPrint = computed(() => {
+  if (props.mode === 'practice') {
+    return props.printOptions?.includePracticeProgress ?? false
+  }
+  return props.printOptions?.includeAnswersInReport ?? true
+})
+
 const sheetRef = ref<HTMLElement | null>(null)
 const currentActiveGroupId = ref<number | null>(null)
 let listeningObserver: IntersectionObserver | null = null
@@ -355,7 +362,7 @@ onBeforeUnmount(() => {
             :answers="answers"
             :show-answers="showAnswers"
             :include-answer-lines="printOptions?.includeAnswerLines ?? true"
-            :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
+            :show-answers-in-print="effectiveShowAnswersInPrint"
             @answer="(qid, val) => emit('answer', qid, val)"
             @graded="(u) => emit('graded', u)"
             @attempt-answer="emit('attempt-answer')"
@@ -370,7 +377,7 @@ onBeforeUnmount(() => {
             :strict-mock="strictMock"
             :show-stems="effectiveShowListeningStems"
             :show-answers="showAnswers"
-            :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
+            :show-answers-in-print="effectiveShowAnswersInPrint"
             :is-audio-active="activeAudioItemId === item.item_id"
             :active-audio-sec="activeAudioSec"
             :focused-question-id="focusedQuestionId"
@@ -389,7 +396,7 @@ onBeforeUnmount(() => {
             :mode="resolveItemMode(item)"
             :answers="answers"
             :show-answers="showAnswers"
-            :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
+            :show-answers-in-print="effectiveShowAnswersInPrint"
             :focused-question-id="focusedQuestionId"
             :auto-next="autoNext"
             :is-active-group="currentActiveGroupId === item.item_id"
@@ -404,7 +411,7 @@ onBeforeUnmount(() => {
             :mode="resolveItemMode(item)"
             :answers="answers"
             :show-answers="showAnswers"
-            :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
+            :show-answers-in-print="effectiveShowAnswersInPrint"
             :focused-question-id="focusedQuestionId"
             :auto-next="autoNext"
             :is-active-group="currentActiveGroupId === item.item_id"
@@ -423,7 +430,7 @@ onBeforeUnmount(() => {
             :answers="answers"
             :flagged-ids="flaggedIds"
             :show-answers="showAnswers"
-            :show-answers-in-print="printOptions?.includeAnswersInReport ?? true"
+            :show-answers-in-print="effectiveShowAnswersInPrint"
             :focused-question-id="focusedQuestionId"
             @answer="(qid, val) => emit('answer', qid, val)"
             @toggle-flag="(qid) => emit('toggle-flag', qid)"
@@ -682,6 +689,7 @@ onBeforeUnmount(() => {
     border: none !important;
     box-shadow: none !important;
     border-radius: 0 !important;
+    background: #ffffff !important;
   }
 
   .cet-section-directions {

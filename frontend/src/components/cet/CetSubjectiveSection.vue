@@ -151,10 +151,10 @@ async function submitSelfGrade() {
         />
       </div>
 
-      <!-- Print representation of user's subjective answer in report PDF -->
-      <div v-if="mode === 'review' && showAnswersInPrint !== false && textValue" class="print-only-answer">
+      <!-- Print representation of user's subjective answer in practice / report PDF -->
+      <div v-if="showAnswersInPrint !== false && textValue" class="print-only-answer">
         <div class="print-answer-title">
-          【考生作答】（{{ wordCount }} words{{ question?.score != null ? ` · 自评 ${question.score} 分` : '' }}）
+          {{ mode === 'review' ? '【考生作答】' : '【当前作答】' }}（{{ wordCount }} words{{ question?.score != null ? ` · 自评 ${question.score} 分` : '' }}）
         </div>
         <div class="print-answer-body">{{ textValue }}</div>
       </div>
