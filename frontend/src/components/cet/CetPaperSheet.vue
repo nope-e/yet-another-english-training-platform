@@ -8,6 +8,7 @@ import CetListeningSection from './CetListeningSection.vue'
 import CetBankedClozeSection from './CetBankedClozeSection.vue'
 import CetLongReadingSection from './CetLongReadingSection.vue'
 import CetCarefulReadingSection from './CetCarefulReadingSection.vue'
+import CetInkOverlay from './CetInkOverlay.vue'
 
 const props = defineProps<{
   title: string
@@ -29,6 +30,7 @@ const props = defineProps<{
   allowGroupSubmit?: boolean
   submittingItemId?: number | null
   zoom?: number
+  inkKey?: string
 }>()
 
 const emit = defineEmits<{
@@ -297,11 +299,15 @@ onBeforeUnmount(() => {
     <footer class="cet-paper-footer">
       — End of Examination Paper · YAET CET Platform —
     </footer>
+
+    <CetInkOverlay v-if="inkKey" :ink-key="inkKey" />
   </article>
 </template>
 
 <style scoped>
 .cet-paper-sheet {
+  position: relative;
+  isolation: isolate;
   background-color: var(--cet-paper-bg);
   color: var(--cet-paper-ink);
   max-width: 820px;
@@ -420,7 +426,7 @@ onBeforeUnmount(() => {
 
 .cet-part-time {
   text-align: right;
-  font-weight: 400;
+  font-weight: 700;
   font-size: 15px;
 }
 

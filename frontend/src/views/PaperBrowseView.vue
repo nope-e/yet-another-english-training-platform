@@ -18,6 +18,7 @@ import CetContextSubBar from '@/components/cet/CetContextSubBar.vue'
 import CetFloatingAudioBar from '@/components/cet/CetFloatingAudioBar.vue'
 import PdfExportDialog from '@/components/cet/PdfExportDialog.vue'
 import CetPaperZoomControl from '@/components/cet/CetPaperZoomControl.vue'
+import CetInkToolbar from '@/components/cet/CetInkToolbar.vue'
 import ThemeToggleButton from '@/components/common/ThemeToggleButton.vue'
 
 const route = useRoute()
@@ -188,6 +189,8 @@ onMounted(fetchPaper)
         </div>
       </div>
 
+      <CetInkToolbar v-if="paper" />
+
       <el-space :size="8" wrap>
         <CetPaperZoomControl />
         <ThemeToggleButton />
@@ -272,6 +275,7 @@ onMounted(fetchPaper)
           :print-options="printOptions"
           :active-audio-item-id="audioItem?.item_id ?? null"
           :active-audio-sec="audioSec"
+          :ink-key="`paper:${paper.id}`"
           @attempt-answer="handleAttemptAnswer"
           @active-group-change="(id) => (activeGroupId = id)"
           @play-audio="handlePlayAudio"

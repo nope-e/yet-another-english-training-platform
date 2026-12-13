@@ -22,6 +22,7 @@ import CetContextSubBar from '@/components/cet/CetContextSubBar.vue'
 import CetFloatingAudioBar from '@/components/cet/CetFloatingAudioBar.vue'
 import PdfExportDialog from '@/components/cet/PdfExportDialog.vue'
 import CetPaperZoomControl from '@/components/cet/CetPaperZoomControl.vue'
+import CetInkToolbar from '@/components/cet/CetInkToolbar.vue'
 import ThemeToggleButton from '@/components/common/ThemeToggleButton.vue'
 import { usePaperZoomStore } from '@/stores/paperZoom'
 
@@ -196,6 +197,8 @@ onMounted(fetchReport)
         </div>
       </div>
 
+      <CetInkToolbar v-if="session" />
+
       <el-space :size="8" wrap>
         <CetPaperZoomControl />
         <ThemeToggleButton />
@@ -306,6 +309,7 @@ onMounted(fetchReport)
           :print-options="printOptions"
           :active-audio-item-id="audioItem?.item_id ?? null"
           :active-audio-sec="audioSec"
+          :ink-key="`session:${session.id}`"
           @toggle-bookmark="toggleBookmark"
           @toggle-wrong-book="toggleWrongBook"
           @graded="handleGraded"

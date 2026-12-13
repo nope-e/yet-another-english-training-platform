@@ -18,6 +18,7 @@ import CetContextSubBar from '@/components/cet/CetContextSubBar.vue'
 import CetFloatingAudioBar from '@/components/cet/CetFloatingAudioBar.vue'
 import PdfExportDialog from '@/components/cet/PdfExportDialog.vue'
 import CetPaperZoomControl from '@/components/cet/CetPaperZoomControl.vue'
+import CetInkToolbar from '@/components/cet/CetInkToolbar.vue'
 import ThemeToggleButton from '@/components/common/ThemeToggleButton.vue'
 
 const route = useRoute()
@@ -248,6 +249,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <CetInkToolbar v-if="store.session" />
+
       <el-space :size="8" wrap>
         <CetPaperZoomControl />
         <ThemeToggleButton />
@@ -324,6 +327,7 @@ onBeforeUnmount(() => {
           :active-audio-sec="audioSec"
           :allow-group-submit="!store.session.is_timed"
           :submitting-item-id="store.submittingItemId"
+          :ink-key="`session:${store.session.id}`"
           @answer="(qid, val) => store.setAnswer(qid, val)"
           @toggle-flag="(qid) => store.toggleFlag(qid)"
           @toggle-bookmark="toggleBookmark"
