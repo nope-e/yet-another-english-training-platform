@@ -11,10 +11,14 @@ pub struct Model {
     pub username: String,
     #[sea_orm(unique)]
     pub email: Option<String>,
-    #[serde(skip_serializing)]
-    #[sea_orm(column_type = "Text")]
-    pub password_hash: String,
     pub role: UserRole,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub oidc_issuer: Option<String>,
+    pub oidc_sub: Option<String>,
+    pub display_name: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub avatar_url: Option<String>,
+    pub last_login_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,
 }

@@ -10,6 +10,7 @@ import {
   Fold,
   MagicStick,
   Notebook,
+  Setting,
   SwitchButton,
   User,
 } from '@element-plus/icons-vue'
@@ -47,16 +48,22 @@ watch(
   },
 )
 
-const navItems = [
-  { path: '/papers', label: '整卷真题库', icon: Document },
-  { path: '/drill', label: '分题专项库', icon: Collection },
-  { path: '/builder', label: '自主组卷', icon: MagicStick, badge: true },
-  { path: '/dashboard', label: '学习看板', icon: DataAnalysis, authHint: true },
-  { path: '/review', label: '错题与收藏', icon: Notebook, authHint: true },
-]
+const navItems = computed(() => {
+  const base = [
+    { path: '/papers', label: '整卷真题库', icon: Document },
+    { path: '/drill', label: '分题专项库', icon: Collection },
+    { path: '/builder', label: '自主组卷', icon: MagicStick, badge: true },
+    { path: '/dashboard', label: '学习看板', icon: DataAnalysis, authHint: true },
+    { path: '/review', label: '错题与收藏', icon: Notebook, authHint: true },
+  ]
+  if (auth.isUserAdmin) {
+    base.push({ path: '/admin', label: '管理后台', icon: Setting })
+  }
+  return base
+})
 
 const activeMenu = computed(() => {
-  const found = navItems.find((item) => route.path.startsWith(item.path))
+  const found = navItems.value.find((item) => route.path.startsWith(item.path))
   return found ? found.path : '/papers'
 })
 
@@ -110,7 +117,7 @@ function openAuthDialog() {
           :icon="User"
           @click="mobileDrawerOpen = true"
         >
-          {{ auth.user?.username || '学习者' }}
+          {{ auth.displayName }}
         </el-button>
         <el-button v-else type="primary" size="small" @click="openAuthDialog">
           登录
@@ -216,21 +223,26 @@ function openAuthDialog() {
           <div class="collapsed-footer">
             <template v-if="auth.isAuthenticated">
               <el-tooltip
-                :content="`${auth.user?.username || '学习者'}（点击退出登录）`"
+                :content="`${auth.displayName}（点击退出登录）`"
                 placement="right"
               >
                 <el-button circle text @click="handleLogout">
-                  <el-avatar :size="30" :icon="User" class="user-avatar" />
+                  <el-avatar
+                    :size="30"
+                    :src="auth.user?.avatar_url || undefined"
+                    :icon="User"
+                    class="user-avatar"
+                  />
                 </el-button>
               </el-tooltip>
             </template>
             <template v-else>
-              <el-tooltip content="登录 / 注册" placement="right">
+              <el-tooltip content="OIDC 登录" placement="right">
                 <el-button
                   type="primary"
                   circle
                   :icon="User"
-                  aria-label="登录或注册"
+                  aria-label="登录"
                   @click="openAuthDialog"
                 />
               </el-tooltip>
@@ -240,11 +252,16 @@ function openAuthDialog() {
 
         <template v-else-if="auth.isAuthenticated">
           <div class="user-card">
-            <el-avatar :size="34" :icon="User" class="user-avatar" />
+            <el-avatar
+              :size="34"
+              :src="auth.user?.avatar_url || undefined"
+              :icon="User"
+              class="user-avatar"
+            />
             <div class="user-info">
-              <div class="user-name">{{ auth.user?.username || '学习者' }}</div>
+              <div class="user-name">{{ auth.displayName }}</div>
               <el-text type="info" size="small" truncated>
-                {{ auth.user?.email || 'CET 备考中' }}
+                {{ auth.user?.email || auth.user?.username || 'CET 备考中' }}
               </el-text>
             </div>
             <el-tooltip content="退出登录" placement="top">
@@ -254,25 +271,14 @@ function openAuthDialog() {
         </template>
 
         <template v-else>
-          <el-card shadow="never" body-style="padding: 12px">
-            <div class="guest-box">
-              <div class="guest-title">
-                <el-tag size="small" type="success" effect="light">游客模式</el-tag>
-                <el-text size="small" type="info">可免费浏览试卷</el-text>
-              </div>
-              <el-text size="small" type="info" class="guest-desc">
-                登录后可在线作答、710 分制自动评分并沉淀错题本
-              </el-text>
-              <el-button
-                type="primary"
-                size="small"
-                style="width: 100%; margin-top: 8px"
-                @click="openAuthDialog"
-              >
-                登录 / 注册
-              </el-button>
+          <div class="user-card user-card--guest" @click="openAuthDialog">
+            <el-avatar :size="34" :icon="User" class="user-avatar user-avatar--guest" />
+            <div class="user-info">
+              <div class="user-name">未登录</div>
+              <el-text type="info" size="small" truncated>点击登录账号</el-text>
             </div>
-          </el-card>
+            <el-button type="primary" size="small" @click.stop="openAuthDialog">去登录</el-button>
+          </div>
         </template>
       </div>
     </el-aside>
@@ -333,11 +339,16 @@ function openAuthDialog() {
         <div class="aside-footer">
           <template v-if="auth.isAuthenticated">
             <div class="user-card">
-              <el-avatar :size="34" :icon="User" class="user-avatar" />
+              <el-avatar
+                :size="34"
+                :src="auth.user?.avatar_url || undefined"
+                :icon="User"
+                class="user-avatar"
+              />
               <div class="user-info">
-                <div class="user-name">{{ auth.user?.username || '学习者' }}</div>
+                <div class="user-name">{{ auth.displayName }}</div>
                 <el-text type="info" size="small" truncated>
-                  {{ auth.user?.email || 'CET 备考中' }}
+                  {{ auth.user?.email || auth.user?.username || 'CET 备考中' }}
                 </el-text>
               </div>
               <el-tooltip content="退出登录" placement="top">
@@ -346,25 +357,14 @@ function openAuthDialog() {
             </div>
           </template>
           <template v-else>
-            <el-card shadow="never" body-style="padding: 12px">
-              <div class="guest-box">
-                <div class="guest-title">
-                  <el-tag size="small" type="success" effect="light">游客模式</el-tag>
-                  <el-text size="small" type="info">可免费浏览试卷</el-text>
-                </div>
-                <el-text size="small" type="info" class="guest-desc">
-                  登录后可在线作答、710 分制自动评分并沉淀错题本
-                </el-text>
-                <el-button
-                  type="primary"
-                  size="small"
-                  style="width: 100%; margin-top: 8px"
-                  @click="openAuthDialog"
-                >
-                  登录 / 注册
-                </el-button>
+            <div class="user-card user-card--guest" @click="openAuthDialog">
+              <el-avatar :size="34" :icon="User" class="user-avatar user-avatar--guest" />
+              <div class="user-info">
+                <div class="user-name">未登录</div>
+                <el-text type="info" size="small" truncated>点击登录账号</el-text>
               </div>
-            </el-card>
+              <el-button type="primary" size="small" @click.stop="openAuthDialog">去登录</el-button>
+            </div>
           </template>
         </div>
       </div>
@@ -595,10 +595,19 @@ function openAuthDialog() {
   gap: 10px;
 }
 
+.user-card--guest {
+  cursor: pointer;
+}
+
 .user-avatar {
   background-color: var(--el-color-primary-light-8);
   color: var(--el-color-primary);
   flex-shrink: 0;
+}
+
+.user-avatar--guest {
+  background-color: var(--el-fill-color-dark);
+  color: var(--el-text-color-secondary);
 }
 
 .user-info {
@@ -606,6 +615,7 @@ function openAuthDialog() {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  align-items: center;
 }
 
 .user-name {
@@ -615,22 +625,6 @@ function openAuthDialog() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.guest-box {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.guest-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.guest-desc {
-  line-height: 1.5;
 }
 
 .app-main-wrap {

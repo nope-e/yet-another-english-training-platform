@@ -1,4 +1,5 @@
 pub use super::audio_assets::Entity as AudioAssets;
+pub use super::oidc_configs::Entity as OidcConfigs;
 pub use super::paper_items::Entity as PaperItems;
 pub use super::papers::Entity as Papers;
 pub use super::practice_session_items::Entity as PracticeSessionItems;

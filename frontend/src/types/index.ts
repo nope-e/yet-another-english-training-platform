@@ -22,14 +22,173 @@ export interface PageData<T> {
 export interface UserProfile {
   id: number
   username: string
+  display_name: string | null
   email: string | null
+  avatar_url: string | null
   role: 'user' | 'admin'
+  oidc_issuer: string | null
+  oidc_sub: string | null
+  last_login_at: string | null
   created_at: string
 }
 
-export interface AuthResponse {
+export interface OidcStatus {
+  enabled: boolean
+  configured: boolean
+  provider_name: string
+}
+
+export interface OidcAuthorizeResponse {
+  authorize_url: string
+}
+
+export interface OidcCallbackResponse {
   token: string
   user: UserProfile
+  return_to: string
+}
+
+export interface AdminAuthStatus {
+  password_login_enabled: boolean
+  password_login_locked_by_admin: boolean
+  oidc_enabled: boolean
+  provider_name: string
+}
+
+export interface AdminMe {
+  is_admin: boolean
+  user_id: number
+  username: string
+  is_bootstrap_admin: boolean
+}
+
+export interface AdminOidcConfig {
+  enabled: boolean
+  provider_name: string
+  issuer_url: string
+  client_id: string
+  client_secret_set: boolean
+  redirect_uri: string
+  scopes: string
+  resource: string
+  user_scope: string
+  admin_scope: string
+  sync_role_on_login: boolean
+  disable_password_login_when_admin_exists: boolean
+  auto_promote_first_user: boolean
+  admin_emails: string
+  admin_subjects: string
+  updated_at: string
+}
+
+export interface UpdateOidcConfigPayload {
+  enabled: boolean
+  provider_name: string
+  issuer_url: string
+  client_id: string
+  client_secret?: string | null
+  clear_client_secret?: boolean
+  redirect_uri: string
+  scopes: string
+  resource: string
+  user_scope: string
+  admin_scope: string
+  sync_role_on_login: boolean
+  disable_password_login_when_admin_exists: boolean
+  auto_promote_first_user: boolean
+  admin_emails: string
+  admin_subjects: string
+}
+
+export interface TestOidcDiscoveryResponse {
+  issuer: string
+  authorization_endpoint: string
+  token_endpoint: string
+  userinfo_endpoint: string | null
+  jwks_uri: string
+  scopes_supported: string[]
+}
+
+export interface AdminUserListItem {
+  id: number
+  username: string
+  display_name: string | null
+  email: string | null
+  avatar_url: string | null
+  role: 'user' | 'admin'
+  oidc_issuer: string | null
+  oidc_sub: string | null
+  last_login_at: string | null
+  created_at: string
+  updated_at: string
+  session_count: number
+  answer_count: number
+  custom_paper_count: number
+  wrong_book_count: number
+  bookmarked_count: number
+}
+
+export interface AdminUserStats {
+  total_sessions: number
+  submitted_sessions: number
+  in_progress_sessions: number
+  total_answers: number
+  correct_answers: number
+  overall_accuracy: number
+  average_scaled_score: number | null
+  best_scaled_score: number | null
+  total_elapsed_sec: number
+  wrong_book_count: number
+  bookmarked_count: number
+  custom_paper_count: number
+}
+
+export interface AdminUserSessionItem {
+  id: number
+  mode: PracticeMode
+  exam_type: ExamType
+  paper_id: number | null
+  paper_title: string | null
+  status: SessionStatus
+  total_questions: number
+  correct_count: number
+  scaled_score: number | null
+  elapsed_sec: number
+  started_at: string
+  submitted_at: string | null
+}
+
+export interface AdminUserCustomPaperItem {
+  id: number
+  exam_type: ExamType
+  title: string
+  is_public: boolean
+  time_limit_sec: number | null
+  created_at: string
+}
+
+export interface AdminUserDetail {
+  id: number
+  username: string
+  display_name: string | null
+  email: string | null
+  avatar_url: string | null
+  role: 'user' | 'admin'
+  oidc_issuer: string | null
+  oidc_sub: string | null
+  last_login_at: string | null
+  created_at: string
+  updated_at: string
+  stats: AdminUserStats
+  recent_sessions: AdminUserSessionItem[]
+  custom_papers: AdminUserCustomPaperItem[]
+}
+
+export interface ClearUserDataResponse {
+  sessions_deleted: number
+  answers_deleted: number
+  stats_deleted: number
+  custom_papers_deleted: number
 }
 
 export interface PaperSummary {

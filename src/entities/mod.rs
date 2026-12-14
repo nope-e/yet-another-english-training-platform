@@ -1,4 +1,5 @@
 pub mod audio_assets;
+pub mod oidc_configs;
 pub mod paper_items;
 pub mod papers;
 pub mod practice_session_items;

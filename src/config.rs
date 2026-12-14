@@ -13,7 +13,7 @@ pub struct AppConfig {
     pub audio_public_base_url: Option<String>,
     pub cors_origins: Vec<String>,
     pub auto_migrate: bool,
-    pub seed_demo_user: bool,
+    pub admin_password: Option<String>,
 }
 
 impl AppConfig {
@@ -56,9 +56,10 @@ impl AppConfig {
             .unwrap_or_else(|_| "true".to_string())
             .eq_ignore_ascii_case("true");
 
-        let seed_demo_user = std::env::var("SEED_DEMO_USER")
-            .unwrap_or_else(|_| "true".to_string())
-            .eq_ignore_ascii_case("true");
+        let admin_password = std::env::var("ADMIN_PASSWORD")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
 
         Ok(Self {
             database_url,
@@ -71,7 +72,7 @@ impl AppConfig {
             audio_public_base_url,
             cors_origins,
             auto_migrate,
-            seed_demo_user,
+            admin_password,
         })
     }
 

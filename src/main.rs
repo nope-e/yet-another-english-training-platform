@@ -11,7 +11,6 @@ use migration::{Migrator, MigratorTrait};
 use yet_another_english_training_platform::config::AppConfig;
 use yet_another_english_training_platform::db::init_db;
 use yet_another_english_training_platform::handlers::configure_routes;
-use yet_another_english_training_platform::services::auth_service;
 use yet_another_english_training_platform::state::AppState;
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
@@ -30,12 +29,6 @@ async fn main() -> Result<()> {
         Migrator::up(&db, None)
             .await
             .context("Failed to run SeaORM database migrations")?;
-    }
-
-    if config.seed_demo_user
-        && let Err(err) = auth_service::ensure_demo_user(&db).await
-    {
-        tracing::warn!(error = ?err, "Skipped seeding demo user");
     }
 
     let bind_addr = format!("{}:{}", config.host, config.port);

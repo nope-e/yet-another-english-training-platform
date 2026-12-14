@@ -11,6 +11,36 @@ const router = createRouter({
       meta: { guestOnly: true },
     },
     {
+      path: '/auth/oidc/callback',
+      name: 'oidc-callback',
+      component: () => import('@/views/OidcCallbackView.vue'),
+    },
+    {
+      path: '/admin/login',
+      name: 'admin-login',
+      component: () => import('@/views/admin/AdminLoginView.vue'),
+    },
+    {
+      path: '/admin',
+      component: () => import('@/layouts/AdminLayout.vue'),
+      redirect: '/admin/users',
+      meta: { requiresAdmin: true },
+      children: [
+        {
+          path: 'users',
+          name: 'admin-users',
+          component: () => import('@/views/admin/AdminUsersView.vue'),
+          meta: { requiresAdmin: true },
+        },
+        {
+          path: 'oidc',
+          name: 'admin-oidc',
+          component: () => import('@/views/admin/AdminOidcView.vue'),
+          meta: { requiresAdmin: true },
+        },
+      ],
+    },
+    {
       path: '/',
       component: () => import('@/layouts/MainLayout.vue'),
       redirect: '/papers',
@@ -67,6 +97,15 @@ router.beforeEach(async (to) => {
   if (!auth.initialized) {
     await auth.fetchMe()
   }
+
+  if (to.matched.some((record) => record.meta.requiresAdmin)) {
+    const admin = auth.adminMe || (await auth.fetchAdminMe())
+    if (!admin?.is_admin) {
+      return { name: 'admin-login', query: { redirect: to.fullPath } }
+    }
+    return true
+  }
+
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }

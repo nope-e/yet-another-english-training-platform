@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod analytics;
 pub mod audio;
 pub mod auth;
@@ -19,6 +20,7 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
     cfg.route("/health", web::get().to(health)).service(
         web::scope("/api/v1")
             .configure(auth::configure)
+            .configure(admin::configure)
             .configure(papers::configure)
             .configure(groups::configure)
             .configure(practice::configure)

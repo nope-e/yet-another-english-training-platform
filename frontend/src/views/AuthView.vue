@@ -1,67 +1,26 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { Document, Lock, Message, User } from '@element-plus/icons-vue'
+import { Document, Key, Setting } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
 
-const activeTab = ref<'login' | 'register'>('login')
-const submitting = ref(false)
+const redirecting = ref(false)
 
-const loginForm = ref({
-  identifier: '',
-  password: '',
+onMounted(() => {
+  void auth.fetchOidcStatus(true)
 })
 
-const registerForm = ref({
-  username: '',
-  email: '',
-  password: '',
-})
-
-function fillDemo() {
-  activeTab.value = 'login'
-  loginForm.value.identifier = 'demo'
-  loginForm.value.password = 'demo123456'
-}
-
-async function handleLogin() {
-  if (!loginForm.value.identifier || !loginForm.value.password) {
-    ElMessage.warning('请填写账号和密码')
-    return
-  }
-  submitting.value = true
+async function handleOidcLogin() {
+  redirecting.value = true
   try {
-    await auth.login(loginForm.value.identifier, loginForm.value.password)
-    ElMessage.success('登录成功，开始今日精练吧')
     const redirect = (route.query.redirect as string) || '/papers'
-    router.replace(redirect)
-  } finally {
-    submitting.value = false
-  }
-}
-
-async function handleRegister() {
-  if (!registerForm.value.username || !registerForm.value.password) {
-    ElMessage.warning('请填写用户名和密码')
-    return
-  }
-  submitting.value = true
-  try {
-    await auth.register(
-      registerForm.value.username,
-      registerForm.value.password,
-      registerForm.value.email || undefined,
-    )
-    ElMessage.success('注册成功，已自动登录')
-    const redirect = (route.query.redirect as string) || '/papers'
-    router.replace(redirect)
-  } finally {
-    submitting.value = false
+    await auth.startOidcLogin(redirect)
+  } catch {
+    redirecting.value = false
   }
 }
 </script>
@@ -73,104 +32,63 @@ async function handleRegister() {
         <template #header>
           <div class="auth-header">
             <el-space :size="10">
-              <img src="/favicon.svg" alt="YAET" style="width: 36px; height: 36px; border-radius: 8px; display: block" />
+              <img
+                src="/favicon.svg"
+                alt="YAET"
+                style="width: 36px; height: 36px; border-radius: 8px; display: block"
+              />
               <div>
                 <div class="auth-title">YAET · CET-4 / CET-6 精练平台</div>
-                <el-text size="small" type="info">登录后解锁在线作答、710 分制自动评分与错题沉淀</el-text>
+                <el-text size="small" type="info">
+                  登录以在线作答、710 分制自动评分与错题沉淀
+                </el-text>
               </div>
             </el-space>
           </div>
         </template>
 
-        <el-tabs v-model="activeTab" stretch>
-          <el-tab-pane label="账号登录" name="login">
-            <el-form label-position="top" @submit.prevent="handleLogin">
-              <el-form-item label="用户名或邮箱">
-                <el-input
-                  v-model="loginForm.identifier"
-                  size="large"
-                  placeholder="请输入用户名或邮箱"
-                  :prefix-icon="User"
-                  clearable
-                />
-              </el-form-item>
-              <el-form-item label="密码">
-                <el-input
-                  v-model="loginForm.password"
-                  size="large"
-                  type="password"
-                  show-password
-                  placeholder="请输入密码"
-                  :prefix-icon="Lock"
-                />
-              </el-form-item>
-              <el-form-item>
-                <el-button
-                  type="primary"
-                  size="large"
-                  style="width: 100%"
-                  native-type="submit"
-                  :loading="submitting"
-                >
-                  立即登录
-                </el-button>
-              </el-form-item>
-            </el-form>
+        <div v-loading="auth.oidcLoading" class="oidc-body">
+          <template v-if="auth.oidcStatus?.enabled">
+            <el-alert
+              title="本平台已接入统一身份认证，无需单独注册账号。"
+              type="info"
+              :closable="false"
+              show-icon
+              style="margin-bottom: 18px"
+            />
+            <el-button
+              type="primary"
+              size="large"
+              :icon="Key"
+              :loading="redirecting"
+              style="width: 100%"
+              @click="handleOidcLogin"
+            >
+              使用 {{ auth.oidcStatus.provider_name }} 登录
+            </el-button>
+          </template>
 
-            <el-card shadow="never" body-style="padding: 10px 14px">
-              <div style="display: flex; align-items: center; justify-content: space-between">
-                <el-text size="small" type="info">
-                  演示账号：<el-tag size="small" type="info" effect="plain">demo / demo123456</el-tag>
-                </el-text>
-                <el-button type="primary" link size="small" @click="fillDemo">一键填充</el-button>
-              </div>
-            </el-card>
-          </el-tab-pane>
-
-          <el-tab-pane label="注册新账号" name="register">
-            <el-form label-position="top" @submit.prevent="handleRegister">
-              <el-form-item label="用户名">
-                <el-input
-                  v-model="registerForm.username"
-                  size="large"
-                  placeholder="用户名（2–32 位）"
-                  :prefix-icon="User"
-                  clearable
-                />
-              </el-form-item>
-              <el-form-item label="邮箱（可选）">
-                <el-input
-                  v-model="registerForm.email"
-                  size="large"
-                  placeholder="邮箱（可选）"
-                  :prefix-icon="Message"
-                  clearable
-                />
-              </el-form-item>
-              <el-form-item label="密码">
-                <el-input
-                  v-model="registerForm.password"
-                  size="large"
-                  type="password"
-                  show-password
-                  placeholder="密码（至少 6 位）"
-                  :prefix-icon="Lock"
-                />
-              </el-form-item>
-              <el-form-item>
-                <el-button
-                  type="primary"
-                  size="large"
-                  style="width: 100%"
-                  native-type="submit"
-                  :loading="submitting"
-                >
-                  注册并进入平台
-                </el-button>
-              </el-form-item>
-            </el-form>
-          </el-tab-pane>
-        </el-tabs>
+          <template v-else-if="!auth.oidcLoading">
+            <el-alert
+              title="OIDC 登录尚未配置或未启用"
+              description="请管理员前往管理后台完成 OIDC 提供商配置后即可启用统一登录。"
+              type="warning"
+              :closable="false"
+              show-icon
+              style="margin-bottom: 16px"
+            />
+            <el-button
+              type="primary"
+              plain
+              size="large"
+              :icon="Setting"
+              style="width: 100%"
+              @click="router.push('/admin')"
+            >
+              前往管理后台配置 OIDC
+            </el-button>
+          </template>
+        </div>
 
         <el-divider>或</el-divider>
 
@@ -210,5 +128,9 @@ async function handleRegister() {
   font-size: 16px;
   font-weight: 700;
   color: var(--el-text-color-primary);
+}
+
+.oidc-body {
+  min-height: 88px;
 }
 </style>

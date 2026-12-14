@@ -1,11 +1,19 @@
 import { apiClient } from './client'
 import type {
+  AdminAuthStatus,
+  AdminMe,
+  AdminOidcConfig,
+  AdminUserDetail,
+  AdminUserListItem,
   AnalyticsOverview,
-  AuthResponse,
+  ClearUserDataResponse,
   ExamType,
   GroupFacets,
   GroupListItem,
   GroupType,
+  OidcAuthorizeResponse,
+  OidcCallbackResponse,
+  OidcStatus,
   PageData,
   PaperDetail,
   PaperPreview,
@@ -19,16 +27,46 @@ import type {
   SessionItemStatus,
   SessionStatus,
   SessionSummary,
+  TestOidcDiscoveryResponse,
+  UpdateOidcConfigPayload,
   UserProfile,
   WeaknessItem,
 } from '@/types'
 
 export const authApi = {
-  login: (identifier: string, password: string) =>
-    apiClient.post<unknown, AuthResponse>('/auth/login', { identifier, password }),
-  register: (payload: { username: string; email?: string; password: string }) =>
-    apiClient.post<unknown, AuthResponse>('/auth/register', payload),
+  oidcStatus: () => apiClient.get<unknown, OidcStatus>('/auth/oidc/status'),
+  oidcAuthorize: (redirect?: string) =>
+    apiClient.get<unknown, OidcAuthorizeResponse>('/auth/oidc/authorize', {
+      params: redirect ? { redirect } : undefined,
+    }),
+  oidcCallback: (code: string, state: string) =>
+    apiClient.post<unknown, OidcCallbackResponse>('/auth/oidc/callback', { code, state }),
   me: () => apiClient.get<unknown, UserProfile>('/auth/me'),
+}
+
+export const adminApi = {
+  authStatus: () => apiClient.get<unknown, AdminAuthStatus>('/admin/auth/status'),
+  login: (password: string) =>
+    apiClient.post<unknown, { token: string }>('/admin/auth/login', { password }),
+  me: () => apiClient.get<unknown, AdminMe>('/admin/auth/me'),
+  getOidcConfig: () => apiClient.get<unknown, AdminOidcConfig>('/admin/oidc'),
+  updateOidcConfig: (payload: UpdateOidcConfigPayload) =>
+    apiClient.put<unknown, AdminOidcConfig>('/admin/oidc', payload),
+  testOidcDiscovery: (issuer_url: string) =>
+    apiClient.post<unknown, TestOidcDiscoveryResponse>('/admin/oidc/test', { issuer_url }),
+  listUsers: (params?: {
+    keyword?: string
+    role?: 'user' | 'admin'
+    page?: number
+    page_size?: number
+  }) => apiClient.get<unknown, PageData<AdminUserListItem>>('/admin/users', { params }),
+  getUserDetail: (id: number) => apiClient.get<unknown, AdminUserDetail>(`/admin/users/${id}`),
+  updateUserRole: (id: number, role: 'user' | 'admin') =>
+    apiClient.patch<unknown, UserProfile>(`/admin/users/${id}/role`, { role }),
+  clearUserData: (id: number) =>
+    apiClient.post<unknown, ClearUserDataResponse>(`/admin/users/${id}/clear-data`),
+  deleteUser: (id: number) =>
+    apiClient.delete<unknown, { deleted: boolean }>(`/admin/users/${id}`),
 }
 
 export const papersApi = {

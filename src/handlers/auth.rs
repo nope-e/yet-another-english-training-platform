@@ -1,24 +1,30 @@
 use crate::auth::extractor::AuthUser;
-use crate::dto::auth::{LoginRequest, RegisterRequest};
+use crate::dto::auth::{OidcAuthorizeQuery, OidcCallbackRequest};
 use crate::dto::common::ApiResponse;
 use crate::error::AppResult;
-use crate::services::auth_service;
+use crate::services::{auth_service, oidc_service};
 use crate::state::AppState;
 use actix_web::{web, HttpResponse};
 
-async fn register(
-    state: web::Data<AppState>,
-    body: web::Json<RegisterRequest>,
-) -> AppResult<HttpResponse> {
-    let res = auth_service::register(&state.db, &state.config, body.into_inner()).await?;
-    Ok(HttpResponse::Created().json(ApiResponse::ok(res)))
+async fn oidc_status(state: web::Data<AppState>) -> AppResult<HttpResponse> {
+    let status = oidc_service::get_public_status(&state.db).await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(status)))
 }
 
-async fn login(
+async fn oidc_authorize(
     state: web::Data<AppState>,
-    body: web::Json<LoginRequest>,
+    query: web::Query<OidcAuthorizeQuery>,
 ) -> AppResult<HttpResponse> {
-    let res = auth_service::login(&state.db, &state.config, body.into_inner()).await?;
+    let res = oidc_service::start_authorize(&state, query.into_inner().redirect).await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(res)))
+}
+
+async fn oidc_callback(
+    state: web::Data<AppState>,
+    body: web::Json<OidcCallbackRequest>,
+) -> AppResult<HttpResponse> {
+    let req = body.into_inner();
+    let res = oidc_service::handle_callback(&state, req.code, req.state).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(res)))
 }
 
@@ -30,8 +36,9 @@ async fn me(state: web::Data<AppState>, user: AuthUser) -> AppResult<HttpRespons
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/auth")
-            .route("/register", web::post().to(register))
-            .route("/login", web::post().to(login))
+            .route("/oidc/status", web::get().to(oidc_status))
+            .route("/oidc/authorize", web::get().to(oidc_authorize))
+            .route("/oidc/callback", web::post().to(oidc_callback))
             .route("/me", web::get().to(me)),
     );
 }
